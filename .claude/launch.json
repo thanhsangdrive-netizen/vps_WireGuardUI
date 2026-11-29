@@ -1,0 +1,30 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "wireguard-ui-demo",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "--disable-warning=ExperimentalWarning",
+        "server/index.js",
+        "--demo"
+      ],
+      "port": 51821
+    },
+    {
+      "name": "wireguard-ui-fresh",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "--disable-warning=ExperimentalWarning",
+        "server/index.js"
+      ],
+      "env": {
+        "WGUI_PORT": "51850",
+        "WGUI_MOCK": "1",
+        "WGUI_DATA_DIR": "data-fresh",
+        "WGUI_WG_DIR": "data-fresh/wg"
+      },
+      "port": 51850
+    }
+  ]
+}

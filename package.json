@@ -1,0 +1,16 @@
+{
+  "name": "wireguard-ui",
+  "version": "1.0.0",
+  "description": "One-click WireGuard VPN server with a web UI for managing clients and traffic analytics",
+  "main": "server/index.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "demo": "node --disable-warning=ExperimentalWarning server/index.js --demo",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
