@@ -40,7 +40,9 @@ const FIELD_LABELS = {
 };
 
 const GROUP_KINDS = ['people', 'machines', 'sites', 'guests', 'other'];
-const GROUP_COLORS = ['blue', 'orange', 'aqua', 'yellow', 'magenta', 'green', 'violet', 'red'];
+const GROUP_COLORS = ['red', 'amber', 'pink', 'stone', 'ink'];
+// Colour keys of older versions (and old backups) map to the current palette
+const LEGACY_GROUP_COLORS = { blue: 'ink', orange: 'amber', aqua: 'stone', yellow: 'amber', magenta: 'pink', green: 'stone', violet: 'pink' };
 
 const IFACE_NAME = /^[a-zA-Z0-9_.-]{1,15}$/;
 const HOOK_FIELDS = ['preUp', 'preDown', 'postUp', 'postDown'];
@@ -740,7 +742,7 @@ function createVpn({ config, store, controller, log }) {
     const kind = GROUP_KINDS.includes(input.kind) ? input.kind : (existing?.kind || 'other');
     const color = GROUP_COLORS.includes(input.color)
       ? input.color
-      : (existing?.color || GROUP_COLORS[store.listGroups().length % GROUP_COLORS.length]);
+      : LEGACY_GROUP_COLORS[input.color] || (existing?.color || GROUP_COLORS[store.listGroups().length % GROUP_COLORS.length]);
     const description = String(input.description ?? existing?.description ?? '').trim().slice(0, 200);
     return { name, kind, color, description };
   }

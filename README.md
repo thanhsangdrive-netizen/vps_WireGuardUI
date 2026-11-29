@@ -19,7 +19,7 @@ A self-hosted WireGuard VPN server you install with one command and manage from 
 - **Fast to operate**: command palette (`Ctrl/⌘ K`), keyboard shortcuts (`?` lists them), bulk actions, CSV export, a getting-started checklist, and an unsaved-changes guard on settings.
 - **Internet exit through another server**: chosen devices go out to the internet from a second server you own (another country, another IP), while everything else stays as it is.
 - **Full WireGuard options**: several interfaces (`wg0`, `wg1`, …), site-to-site networks behind a client, clients that keep their own private key, per-client MTU and preshared key, server-side endpoint/keepalive, PreUp/PreDown, Table, FwMark, server key rotation, and importing an existing `wg0.conf`.
-- **Small and dependency-free**: one Node.js process, SQLite storage, no npm packages and no build step.
+- **Small and self-contained**: one Node.js process and SQLite storage. The server uses no npm packages, and the web UI (React and shadcn/ui) comes prebuilt in `public/`, so a server never needs npm or a build step.
 
 ## Screenshots
 
@@ -202,6 +202,19 @@ npm run demo
 Open http://localhost:51821 and sign in with `admin` / `admin`. Demo mode simulates WireGuard and seeds 60 days of sample traffic. It never changes your system. Without `--demo` on a non-Linux machine the app runs in *mock* mode, with an empty database and no system changes.
 
 Run the tests with `npm test`.
+
+### Working on the web UI
+
+The UI source is in `web/` (React, TypeScript, Tailwind CSS, shadcn/ui, built with Vite). The build goes to `public/`, which is committed, so servers never need npm. With `npm run demo` running in the project folder:
+
+```bash
+cd web
+npm install
+npm run dev      # http://localhost:5173 with hot reload, the API goes to the demo
+npm run build    # type check, then write ../public
+```
+
+Conventions (components, colours, translations) are in [web/CONVENTIONS.md](web/CONVENTIONS.md).
 
 ---
 
@@ -542,6 +555,7 @@ server/               Node.js backend (no dependencies)
   qr.js               QR code generator
   demo.js             simulated WireGuard + demo data
   demo-monitor.js     demo monitoring history
-public/               web UI (vanilla JS modules, no build step)
+web/                  web UI source: React, TypeScript, Tailwind CSS, shadcn/ui (Vite)
+public/               the built web UI that the server serves (from web/, committed)
 test/                 node:test unit tests
 ```

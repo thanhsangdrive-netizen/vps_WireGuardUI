@@ -118,6 +118,9 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.webp': 'image/webp',
+  '.txt': 'text/plain; charset=utf-8',
 };
 
 function createStatic(root) {
@@ -133,7 +136,8 @@ function createStatic(root) {
     const etag = `W/"${stat.size.toString(16)}-${stat.mtimeMs.toString(16)}"`;
     const headers = {
       'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
+      // Built files under /assets/ have a content hash in their name: they never change
+      'Cache-Control': rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
       ETag: etag,
     };
     if (req.headers['if-none-match'] === etag) {

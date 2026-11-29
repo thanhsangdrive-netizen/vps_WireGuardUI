@@ -29,10 +29,10 @@ const DEMO_CLIENTS = [
 ];
 
 const DEMO_GROUPS = [
-  { name: 'Staff', kind: 'people', color: 'blue', description: 'Phones and laptops of the team' },
-  { name: 'Servers & NAS', kind: 'machines', color: 'aqua', description: 'Always-on machines' },
-  { name: 'Branch sites', kind: 'sites', color: 'violet', description: 'Routers that connect office LANs' },
-  { name: 'Guests', kind: 'guests', color: 'yellow', description: 'Temporary access' },
+  { name: 'Staff', kind: 'people', color: 'red', description: 'Phones and laptops of the team' },
+  { name: 'Servers & NAS', kind: 'machines', color: 'ink', description: 'Always-on machines' },
+  { name: 'Branch sites', kind: 'sites', color: 'amber', description: 'Routers that connect office LANs' },
+  { name: 'Guests', kind: 'guests', color: 'pink', description: 'Temporary access' },
 ];
 
 const DEMO_INTERFACES = [{ name: 'wg1', port: 51830, address: '10.9.0.1/24', allowedIps: '10.9.0.0/24, 10.8.0.0/24', keepalive: 25, crossInterface: true }];

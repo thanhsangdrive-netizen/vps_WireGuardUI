@@ -266,6 +266,13 @@ const MIGRATIONS = [
   ALTER TABLE clients ADD COLUMN exit_for TEXT;
   ALTER TABLE clients ADD COLUMN exit_fallback INTEGER NOT NULL DEFAULT 1;
   `,
+  // v8: the web UI uses no blue, green or purple. Group colours move to the new palette
+  // (red, amber, pink, stone, ink); the old keys map to the closest new one.
+  `
+  UPDATE groups SET color = CASE color
+    WHEN 'blue' THEN 'ink' WHEN 'orange' THEN 'amber' WHEN 'aqua' THEN 'stone' WHEN 'yellow' THEN 'amber'
+    WHEN 'magenta' THEN 'pink' WHEN 'green' THEN 'stone' WHEN 'violet' THEN 'pink' ELSE color END;
+  `,
 ];
 
 function openDb(dataDir) {

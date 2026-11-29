@@ -19,7 +19,7 @@ Máy chủ VPN WireGuard tự host: cài bằng một lệnh, quản lý ngay tr
 - **Thao tác nhanh**: bảng lệnh (`Ctrl/⌘ K`), phím tắt (`?` để xem tất cả), thao tác hàng loạt, xuất CSV, danh sách việc cần làm khi mới bắt đầu, và cảnh báo khi rời trang cài đặt mà chưa lưu.
 - **Cổng ra internet qua máy chủ khác**: các thiết bị bạn chọn ra internet từ một máy chủ thứ hai của bạn (nước khác, IP khác), mọi thứ còn lại giữ nguyên.
 - **Đầy đủ tùy chọn WireGuard**: nhiều interface (`wg0`, `wg1`, …), mạng site-to-site phía sau client, client tự giữ khóa riêng, MTU và khóa chia sẻ trước (PSK) cho từng client, endpoint và keepalive phía máy chủ, PreUp/PreDown, Table, FwMark, đổi khóa máy chủ và nhập `wg0.conf` có sẵn.
-- **Nhỏ gọn, không phụ thuộc**: một tiến trình Node.js, lưu bằng SQLite, không có gói npm nào và không cần bước build.
+- **Nhỏ gọn, tự chứa**: một tiến trình Node.js, lưu bằng SQLite. Server không dùng gói npm nào, còn giao diện web (React và shadcn/ui) được build sẵn trong `public/`, nên máy chủ không bao giờ cần npm hay bước build.
 
 ## Hình ảnh
 
@@ -202,6 +202,19 @@ npm run demo
 Mở http://localhost:51821 và đăng nhập bằng `admin` / `admin`. Chế độ demo giả lập WireGuard và tạo sẵn 60 ngày lưu lượng mẫu. Nó không bao giờ thay đổi hệ thống của bạn. Không có `--demo` trên máy không phải Linux, ứng dụng chạy ở chế độ *mock*: cơ sở dữ liệu trống và không thay đổi hệ thống.
 
 Chạy test bằng `npm test`.
+
+### Phát triển giao diện web
+
+Mã nguồn giao diện nằm trong `web/` (React, TypeScript, Tailwind CSS, shadcn/ui, build bằng Vite). Bản build ra `public/` và được commit, nên máy chủ không bao giờ cần npm. Khi `npm run demo` đang chạy trong thư mục dự án:
+
+```bash
+cd web
+npm install
+npm run dev      # http://localhost:5173, tự tải lại khi sửa, API đi tới bản demo
+npm run build    # kiểm tra kiểu, rồi ghi ra ../public
+```
+
+Quy ước (thành phần, màu sắc, bản dịch) nằm trong [web/CONVENTIONS.md](web/CONVENTIONS.md).
 
 ---
 
@@ -550,6 +563,7 @@ server/               backend Node.js (không phụ thuộc)
   qr.js               tạo mã QR
   demo.js             WireGuard giả lập + dữ liệu demo
   demo-monitor.js     lịch sử giám sát demo
-public/               giao diện web (vanilla JS modules, không cần build)
+web/                  mã nguồn giao diện web: React, TypeScript, Tailwind CSS, shadcn/ui (Vite)
+public/               giao diện web đã build mà server phục vụ (từ web/, được commit)
 test/                 unit test node:test
 ```
