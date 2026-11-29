@@ -89,17 +89,19 @@ Show `<PageLoading />` while the first load runs and `<ErrorState error={error} 
 
 ## Colour
 
-Brand is WireGuard red. **No blue, purple or green anywhere**: never use Tailwind palette colours
-(`blue-500`, `green-600`, `emerald`, `sky`, `cyan`, `teal`, `indigo`, `violet`, `purple`, `lime`…) or
-hex colours in components. Use the tokens only:
+Brand is WireGuard red. **No blue or purple anywhere, and green only for "good"** (online, connected,
+running, success, allowed, done). Never use Tailwind palette colours (`blue-500`, `green-600`,
+`emerald`, `sky`, `cyan`, `teal`, `indigo`, `violet`, `purple`, `lime`…) or hex colours in components.
+Use the tokens only:
 
 | Token | Use |
 | --- | --- |
 | `primary`, `brand`, `brand-text`, `brand-soft` | main actions, active states, links, highlights |
-| `online` (via `StatusDot` / `OnlineStatus`) | live / online / connected |
+| `online` (via `StatusDot` / `OnlineStatus`) | the dot for live / online / connected / running |
+| `success`, `success-soft`, `success-border`, `success-foreground` | good outcomes: success toasts, "On" and "Up to date" badges, allow rules, finished steps (`Notice tone="success"`, `Pill tone="success"`) |
 | `warning`, `warning-soft`, `warning-border` | needs attention |
 | `danger`, `danger-soft`, `danger-border`, `destructive` | errors, problems, delete |
-| `muted`, `muted-foreground`, `foreground`, `border` | everything neutral (also "good" / "allowed") |
+| `muted`, `muted-foreground`, `foreground`, `border` | everything neutral |
 | `chart-down`, `chart-up` (`TRAFFIC_SERIES`) | download / upload in charts |
 | `groupColor(key)` / `GroupDot` | group identity, always next to the group name |
 

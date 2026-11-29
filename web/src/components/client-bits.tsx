@@ -34,13 +34,14 @@ export function ClientStatus({ client, detail, className }: { client: Client; de
 /** Small pill: tone neutral (default), warning or brand. */
 export function Pill({ children, tone = 'neutral', icon: Icon, title, className }: {
   children: ReactNode;
-  tone?: 'neutral' | 'warning' | 'brand' | 'danger';
+  tone?: 'neutral' | 'success' | 'warning' | 'brand' | 'danger';
   icon?: React.ComponentType<{ className?: string }>;
   title?: string;
   className?: string;
 }) {
   const tones = {
     neutral: 'border-border bg-muted/60 text-foreground/80',
+    success: 'border-success-border bg-success-soft text-success',
     warning: 'border-warning-border bg-warning-soft text-warning',
     brand: 'border-brand-soft-strong bg-brand-soft text-brand-text',
     danger: 'border-danger-border bg-danger-soft text-danger',

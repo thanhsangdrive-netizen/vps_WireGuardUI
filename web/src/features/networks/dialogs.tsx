@@ -243,7 +243,7 @@ function ImportDialog({ s, onDone, close }: { s: Iface; onDone?: () => void; clo
           </Notice>
           {result && (
             <div className="grid gap-2 rounded-lg border bg-muted/40 p-4 text-sm" role="status">
-              <div className="flex items-center gap-2 font-medium"><CheckCircle2 className="size-4 shrink-0 text-brand-text" />{summary}</div>
+              <div className="flex items-center gap-2 font-medium"><CheckCircle2 className="size-4 shrink-0 text-success" />{summary}</div>
               {result.skipped.map((x: any, i: number) => (
                 <div key={i} className="text-muted-foreground">{t('Skipped “{name}”: {reason}', { name: x.name, reason: tServer(x.reason) })}</div>
               ))}

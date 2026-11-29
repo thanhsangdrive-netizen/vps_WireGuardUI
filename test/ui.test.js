@@ -1,7 +1,8 @@
 'use strict';
 
 // Web UI checks that need no browser:
-//   - the palette: no blue, green or purple anywhere (Tailwind classes, hex and rgb colours, SVGs)
+//   - the palette: no blue or purple anywhere, green only as the online / success tokens (Tailwind
+//     classes, hex and rgb colours, SVGs)
 //   - every hand-written <button> says its type, so none of them submits a form by accident
 //   - the built UI in public/ is complete and works under the server's Content-Security-Policy
 // For layout problems (overflow, contrast, overlap) see test/ui-audit.browser.js.
@@ -47,12 +48,17 @@ function hsl(r, g, b) {
   return { h: (h * 60 + 360) % 360, s, l };
 }
 
-/** A colour that reads as blue, green or purple: clearly saturated, hue outside red to yellow and pink. */
-function forbidden(r, g, b) {
+/** 'green', 'blue' (cyan to purple) or null (reds, amber, pink, greys) for a clearly saturated colour. */
+function family(r, g, b) {
   const { h, s, l } = hsl(r, g, b);
-  if (s < 0.22 || l < 0.08 || l > 0.94) return false; // greys, near black, near white
-  return h > 62 && h < 318;
+  if (s < 0.22 || l < 0.08 || l > 0.94) return null; // greys, near black, near white
+  if (h > 62 && h <= 165) return 'green';
+  if (h > 165 && h < 318) return 'blue';
+  return null;
 }
+
+// Green means "good" (online, success) and is defined once, as tokens in this file
+const GREEN_TOKENS_FILE = path.join(SRC, 'index.css');
 
 function coloursIn(text) {
   const out = [];
@@ -67,7 +73,7 @@ function coloursIn(text) {
   return out;
 }
 
-test('no blue, green or purple in the web UI', () => {
+test('no blue or purple in the web UI, and green only from the online / success tokens', () => {
   const found = [];
   const palette = /\b(?:bg|text|border|ring|fill|stroke|from|via|to|outline|decoration|shadow|accent|caret|divide|placeholder)-(?:blue|sky|cyan|teal|emerald|green|lime|indigo|violet|purple|fuchsia)-\d{2,3}\b/;
   const sources = [
@@ -82,22 +88,39 @@ test('no blue, green or purple in the web UI', () => {
       const where = `${rel(file)}:${i + 1}`;
       const cls = line.match(palette);
       if (cls) found.push(`${where}: ${cls[0]}`);
-      for (const c of coloursIn(line)) if (forbidden(...c.rgb)) found.push(`${where}: ${c.text}`);
+      for (const c of coloursIn(line)) {
+        const f = family(...c.rgb);
+        if (f === 'blue' || (f === 'green' && file !== GREEN_TOKENS_FILE)) found.push(`${where}: ${c.text}`);
+      }
     });
   }
-  assert.deepEqual(found, [], `Use the design tokens (brand, warning, danger, muted, chart-*, group-*) instead:\n${found.join('\n')}`);
+  assert.deepEqual(found, [], `Use the design tokens (brand, online, success, warning, danger, muted, chart-*, group-*) instead:\n${found.join('\n')}`);
+});
+
+test('green in the tokens file is only the online and success tokens', () => {
+  const found = [];
+  code(GREEN_TOKENS_FILE).forEach((line, i) => {
+    if (!coloursIn(line).some((c) => family(...c.rgb) === 'green')) return;
+    if (!/^\s*--(online|success(-soft|-border|-foreground)?):/.test(line)) found.push(`web/src/index.css:${i + 1}: ${line.trim()}`);
+  });
+  assert.deepEqual(found, [], `Green is only for online / success:\n${found.join('\n')}`);
 });
 
 test('the colour check itself tells the families apart', () => {
   // Brand reds, amber, pink and greys pass
   for (const hex of ['#88171a', '#c9363c', '#cc8314', '#d6457f', '#78716c', '#ffffff', '#0e0c0c', '#f5b453']) {
     const [c] = coloursIn(hex);
-    assert.equal(forbidden(...c.rgb), false, `${hex} should be allowed`);
+    assert.equal(family(...c.rgb), null, `${hex} should be allowed`);
   }
-  // The old blues, greens and purple are caught
-  for (const hex of ['#2a78d6', '#256abf', '#0ca30c', '#1baf7a', '#6250d6', '#86b6ef', '#199e70']) {
+  // Greens (allowed only as status tokens)
+  for (const hex of ['#0ca30c', '#1f9d55', '#15803d', '#5cd18a', '#199e70']) {
     const [c] = coloursIn(hex);
-    assert.equal(forbidden(...c.rgb), true, `${hex} should be refused`);
+    assert.equal(family(...c.rgb), 'green', `${hex} is green`);
+  }
+  // Blues and purples are refused everywhere
+  for (const hex of ['#2a78d6', '#256abf', '#1baaa0', '#6250d6', '#86b6ef']) {
+    const [c] = coloursIn(hex);
+    assert.equal(family(...c.rgb), 'blue', `${hex} should be refused`);
   }
 });
 

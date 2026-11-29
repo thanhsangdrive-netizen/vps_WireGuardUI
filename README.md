@@ -1,25 +1,92 @@
-<p><img src="public/logo-wordmark.svg" alt="WireGuard UI" width="300"></p>
+<p align="center"><img src="public/logo-wordmark.svg" alt="WireGuard UI" width="320"></p>
 
-**English** · [Tiếng Việt](README.vi.md)
+<h3 align="center">Your own VPN server in a few minutes,<br>with a panel that shows you everything.</h3>
 
-A self-hosted WireGuard VPN server you install with one command and manage from your browser: add devices with a QR code, switch them on or off, set data limits and expiry dates, and see who is connected and how much traffic they use.
+<p align="center">
+  One command turns a fresh Linux server into a WireGuard VPN with a modern web panel.<br>
+  Add a phone with a QR code, a laptop with one line, and see who is online, what they use and where their traffic goes.
+</p>
+
+<p align="center">
+  <a href="#install-one-command"><img src="https://img.shields.io/badge/install-one%20command-88171A?style=flat-square" alt="Install with one command"></a>
+  <img src="https://img.shields.io/badge/WireGuard-in%20the%20kernel-88171A?style=flat-square&logo=wireguard&logoColor=white" alt="WireGuard">
+  <img src="https://img.shields.io/badge/server-no%20npm%2C%20no%20Docker-3F3F46?style=flat-square" alt="No npm, no Docker needed">
+  <img src="https://img.shields.io/badge/RAM-about%2040%20MB-3F3F46?style=flat-square" alt="About 40 MB of RAM">
+  <a href="README.vi.md"><img src="https://img.shields.io/badge/lang-English%20%7C%20Ti%E1%BA%BFng%20Vi%E1%BB%87t-3F3F46?style=flat-square" alt="English and Vietnamese"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-3F3F46?style=flat-square" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="#install-one-command"><b>Install</b></a> ·
+  <a href="#screenshots"><b>Screenshots</b></a> ·
+  <a href="#try-it-locally-demo-mode"><b>Try the demo</b></a> ·
+  <a href="CHANGELOG.md"><b>Changelog</b></a> ·
+  <a href="README.vi.md"><b>Tiếng Việt</b></a>
+</p>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash
+```
 
 ![The dashboard: devices online, live throughput, today's traffic and server health](docs/screenshots/en/dashboard.webp)
 
-- **One-command install** on a fresh Linux server: WireGuard, firewall/NAT, a web UI and an optional HTTPS certificate.
-- **Simple client management**: create a client and scan the QR code on the phone. You can also download a `.conf` file or the QR code as a PNG, or send a private share link that expires (optionally one-time).
-- **One command for computers**: copy a one-line command for Windows, macOS or Linux. It installs the official WireGuard client, adds the profile and connects, with no files to download.
-- **Analytics**: live throughput, traffic over 1h–90d, top clients, a weekday×hour heatmap, a history of every connection and an audit log.
-- **Controls**: data limits (one-time or monthly), expiry date and time, key rotation, per-client firewall rules, client isolation, split or full tunnel, IPv6, backup and restore.
-- **Sign-in security**: two-factor sign-in with an authenticator app and recovery codes, and single sign-on with Google, GitHub or any OpenID Connect provider (Authentik, Authelia, Keycloak, Entra ID, Okta…).
-- **Monitoring**: Prometheus and JSON metrics with a bearer token. The metric names match wg-easy, so its Grafana dashboards work as they are.
-- **English and Vietnamese**: the language follows the browser and can be switched from the account menu or the sign-in page.
-- **Groups**: sort clients by who or what uses them (People, Machines, Sites, Guests or your own teams), filter by group, move many clients at once, and see usage per group.
-- **Networks**: every WireGuard interface (`wg0`, `wg1`, …) is a network with its own page: status, live speed, its clients, connection details and settings. **Networks → Map** is a live diagram of Internet → server → networks → clients → LANs behind clients, with traffic animation. Phones get a compact tree view.
-- **Fast to operate**: command palette (`Ctrl/⌘ K`), keyboard shortcuts (`?` lists them), bulk actions, CSV export, a getting-started checklist, and an unsaved-changes guard on settings.
-- **Internet exit through another server**: chosen devices go out to the internet from a second server you own (another country, another IP), while everything else stays as it is.
-- **Full WireGuard options**: several interfaces (`wg0`, `wg1`, …), site-to-site networks behind a client, clients that keep their own private key, per-client MTU and preshared key, server-side endpoint/keepalive, PreUp/PreDown, Table, FwMark, server key rotation, and importing an existing `wg0.conf`.
-- **Small and self-contained**: one Node.js process and SQLite storage. The server uses no npm packages, and the web UI (React and shadcn/ui) comes prebuilt in `public/`, so a server never needs npm or a build step.
+## Why WireGuard UI
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Running in minutes
+One command installs WireGuard, the firewall rules, a trusted HTTPS certificate and the panel. No Docker, no npm, no config files to edit. Run it again to update; your devices and history stay.
+
+</td>
+<td width="50%" valign="top">
+
+### A new device in 30 seconds
+Phones scan a QR code. Windows, macOS and Linux paste one line that installs the official WireGuard app, adds the profile and connects. Or send a private link that expires after one use.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### See what is going on
+Who is online right now, live speed, traffic per device and per group, a live map of the whole network, the websites devices look up and every connection they make.
+
+</td>
+<td valign="top">
+
+### Stay in control
+Data limits and expiry dates, firewall rules per device, blocking of websites, addresses and ports for everyone or one group, and an on/off switch for every device.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### More than a phone VPN
+Reach the office or home LAN from anywhere, run several separate networks, or send chosen devices out to the internet through a second server in another country.
+
+</td>
+<td valign="top">
+
+### Secure, and yours alone
+HTTPS, two-factor sign-in, single sign-on with Google, GitHub or OpenID Connect, and an audit log of every change. No telemetry and no cloud account: everything stays on your server.
+
+</td>
+</tr>
+</table>
+
+It is light enough for the smallest VPS, speaks English and Vietnamese, has a dark mode, and installs on your phone like an app.
+
+## What people use it for
+
+- **Safe Wi-Fi anywhere.** Phones and laptops send everything through your own server on café, hotel and airport networks.
+- **The office or home network from outside.** Reach the NAS, cameras, printers or file server through one router or small Linux box at the site, with no port forwarding.
+- **A team VPN without per-user fees.** One profile per device, sorted into groups, with usage per person, and access cut in one click the day someone leaves.
+- **An address in another country.** Chosen devices go out through a second server (Singapore, the US, anywhere you rent one) while everything else stays as it is.
+- **Guests and contractors.** Access that ends on a date or after a data limit, handed over as a link that works once.
+- **A cleaner network.** Block ad, gambling or malware domains, a whole top-level domain or a port for everyone, with exceptions for the groups that need them.
 
 ## Screenshots
 
@@ -43,6 +110,44 @@ Taken from the demo (`npm run demo`) with sample data.
 <td align="center"><img src="docs/screenshots/en/mobile.webp" alt="Dashboard on a phone" width="45%"> <img src="docs/screenshots/en/mobile-map.webp" alt="Network map on a phone" width="45%"><br><b>On a phone.</b> Navigation moves to the bottom, and the network map becomes a tree.</td>
 </tr>
 </table>
+
+## Everything it does
+
+**Devices**
+- QR code for phones, a `.conf` file or the QR code as a PNG, and private share links that expire (optionally after one use).
+- A one-line command for Windows, macOS or Linux that installs the official WireGuard client, adds the profile and connects, with no files to download.
+- Groups (People, Machines, Sites, Guests or your own teams) to filter, act on many devices at once and compare usage.
+- Devices that keep their own private key, per-device MTU and preshared key, key rotation.
+
+**Visibility**
+- Live throughput, traffic over 1h–90d, top devices, usage per group and a weekday×hour heatmap.
+- **Networks → Map**: a live diagram of Internet → server → networks → devices → LANs behind them, with traffic animation. Phones get a compact tree.
+- Monitoring: the websites each device looks up, every address and port it reaches, every connection with its public IP, a timeline per device and the audit log. Everything exports to CSV.
+- Prometheus and JSON metrics with a bearer token. The metric names match wg-easy, so its Grafana dashboards work as they are.
+
+**Control**
+- Data limits (one-time or monthly), expiry date and time, and an on/off switch per device.
+- Firewall rules per device, client isolation, split or full tunnel, IPv6.
+- Blocking of websites, addresses and ports for everyone, a group or one device, with allow exceptions.
+
+**Networking**
+- Several interfaces (`wg0`, `wg1`, …), each a network with its own page, settings and clients.
+- Site-to-site: LANs behind a device, reachable from the other devices.
+- Internet exit through another server, with a choice of what happens when it goes offline.
+- Full WireGuard options: server-side endpoint and keepalive, PreUp/PreDown, Table, FwMark, server key rotation.
+- Takes over a WireGuard server that is already running (for example from *wireguard-install*), keeping its keys and peers so no device needs changing.
+
+**Security**
+- HTTPS with a Let's Encrypt certificate (Caddy) or a self-signed one.
+- Two-factor sign-in with an authenticator app and recovery codes.
+- Single sign-on with Google, GitHub or any OpenID Connect provider (Authentik, Authelia, Keycloak, Entra ID, Okta…).
+- An audit log of sign-ins and changes, and backup and restore.
+
+**Everyday use**
+- A setup guide on the first sign-in that waits until the first device really connects.
+- Command palette (`Ctrl/⌘ K`), keyboard shortcuts (`?` lists them), bulk actions, an unsaved-changes guard.
+- Light and dark mode, English and Vietnamese, installable on a phone or desktop as an app.
+- Small: one Node.js process and SQLite. The server uses no npm packages and the web UI (React and shadcn/ui) comes prebuilt in `public/`, so a server never needs npm or a build step.
 
 ---
 
@@ -592,3 +697,7 @@ web/                  web UI source: React, TypeScript, Tailwind CSS, shadcn/ui 
 public/               the built web UI that the server serves (from web/, committed)
 test/                 node:test unit tests
 ```
+
+## License
+
+[MIT](LICENSE): free to use, change and share, also commercially. Keep the copyright notice.

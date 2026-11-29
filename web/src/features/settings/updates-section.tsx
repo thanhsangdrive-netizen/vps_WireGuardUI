@@ -239,7 +239,7 @@ function UpdateBadge({ upd, checking }: { upd: any; checking: boolean }) {
   if (!lc) return <Badge variant="outline" className="text-muted-foreground">{t('Not checked yet')}</Badge>;
   if (lc.error) return <Badge className="border-danger-border bg-danger-soft text-danger"><X />{t('Check failed')}</Badge>;
   if (lc.available) return <Badge className="border-warning-border bg-warning-soft text-warning"><AlertTriangle />{t('Update available')}</Badge>;
-  return <Badge variant="outline"><Check />{t('Up to date')}</Badge>;
+  return <Badge className="border-success-border bg-success-soft text-success"><Check />{t('Up to date')}</Badge>;
 }
 
 function JobBox({ job }: { job: any }) {

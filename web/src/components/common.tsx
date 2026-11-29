@@ -1,7 +1,7 @@
 // Shared building blocks for pages. Import from '@/components/common'.
 
 import { useEffect, useRef, useState, type ReactNode, type ComponentType } from 'react';
-import { AlertTriangle, Check, Copy, Eye, EyeOff, Info, Search, RefreshCw, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Copy, Eye, EyeOff, Info, Search, RefreshCw, type LucideIcon } from 'lucide-react';
 import { t } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { copyText } from '@/lib/notify';
@@ -222,12 +222,13 @@ export function PageLoading({ rows = 2 }: { rows?: number }) {
 
 const NOTICE_TONES = {
   info: { box: 'border-border bg-muted/50 text-foreground', icon: 'text-muted-foreground', Icon: Info },
+  success: { box: 'border-success-border bg-success-soft text-foreground', icon: 'text-success', Icon: CheckCircle2 },
   warning: { box: 'border-warning-border bg-warning-soft text-foreground', icon: 'text-warning', Icon: AlertTriangle },
   danger: { box: 'border-danger-border bg-danger-soft text-foreground', icon: 'text-danger', Icon: AlertTriangle },
   brand: { box: 'border-brand-soft-strong bg-brand-soft text-foreground', icon: 'text-brand-text', Icon: Info },
 } as const;
 
-/** Inline callout: tone info (neutral) / warning / danger / brand. */
+/** Inline callout: tone info (neutral) / success / warning / danger / brand. */
 export function Notice({ tone = 'info', icon, title, children, actions, className }: {
   tone?: keyof typeof NOTICE_TONES;
   icon?: LucideIcon | ComponentType<{ className?: string }>;

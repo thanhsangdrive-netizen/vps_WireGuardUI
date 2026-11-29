@@ -100,7 +100,7 @@ function StrengthHint({ value }: { value: string }) {
     <div className="-mt-1 grid gap-1.5" aria-live="polite">
       <div className="flex gap-1" aria-hidden>
         {[1, 2, 3, 4].map((i) => (
-          <span key={i} className={`h-1 flex-1 rounded-full ${i <= score ? (score <= 1 ? 'bg-warning' : 'bg-primary') : 'bg-muted'}`} />
+          <span key={i} className={`h-1 flex-1 rounded-full ${i <= score ? (score <= 2 ? 'bg-warning' : 'bg-success') : 'bg-muted'}`} />
         ))}
       </div>
       <span className="text-xs text-muted-foreground">{t('Password strength: {level}', { level: label })}</span>

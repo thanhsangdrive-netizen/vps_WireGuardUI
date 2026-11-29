@@ -43,7 +43,7 @@ export function Panel({
 /** Small "Live" pill with a pulsing dot. */
 export function LiveBadge() {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-brand-soft-strong bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand-text">
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-success-border bg-success-soft px-2 py-0.5 text-[11px] font-medium text-success">
       <StatusDot online className="size-1.5" />
       {t('Live')}
     </span>
@@ -88,10 +88,10 @@ export function SplitBar({ down, up, className }: { down: number; up: number; cl
   );
 }
 
-/** Thin progress bar in a neutral or brand tone (online share, memory). */
-export function MiniBar({ value, max, tone = 'brand', className, label }: { value: number; max: number; tone?: 'brand' | 'warning' | 'danger' | 'neutral'; className?: string; label?: string }) {
+/** Thin progress bar in a neutral, brand or status tone (online share, setup progress, memory). */
+export function MiniBar({ value, max, tone = 'brand', className, label }: { value: number; max: number; tone?: 'brand' | 'online' | 'warning' | 'danger' | 'neutral'; className?: string; label?: string }) {
   const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
-  const fill = { brand: 'bg-brand', warning: 'bg-warning', danger: 'bg-danger', neutral: 'bg-foreground/60' }[tone];
+  const fill = { brand: 'bg-brand', online: 'bg-online', warning: 'bg-warning', danger: 'bg-danger', neutral: 'bg-foreground/60' }[tone];
   return (
     <div
       className={cn('h-1.5 overflow-hidden rounded-full bg-muted', className)}

@@ -206,7 +206,7 @@ function MobileNav({ active }: { active?: string }) {
           {active === n.key && <span className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-brand" />}
           <span className="relative">
             <n.icon className="size-5" />
-            {n.key === 'clients' && online > 0 && <span className="absolute -right-2 -top-1 rounded-full bg-online px-1 text-[9px] leading-[14px] text-white tabular-nums">{online}</span>}
+            {n.key === 'clients' && online > 0 && <span className="absolute -right-2 -top-1 rounded-full bg-success px-1 text-[9px] leading-[14px] text-success-foreground tabular-nums">{online}</span>}
           </span>
           <span className="max-w-full truncate px-1">{n.label}</span>
         </a>

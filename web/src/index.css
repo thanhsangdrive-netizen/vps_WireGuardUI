@@ -5,9 +5,10 @@
 @custom-variant dark (&:is(.dark *));
 
 /* ------------------------------------------------------------------------------------------
-   Design tokens. Brand: WireGuard red (#88171a). No blue, purple or green anywhere:
-   status uses the brand red (live), amber (warning) and stone (neutral), always with a label.
-   Chart and group colours are validated for colour-blind separation (dataviz validator).
+   Design tokens. Brand: WireGuard red (#88171a). No blue or purple anywhere. Green only means
+   "good" (online, connected, running, success, allowed) and lives in the online / success tokens
+   below; status always comes with a label. Chart and group colours are validated for colour-blind
+   separation (dataviz validator).
    ------------------------------------------------------------------------------------------ */
 :root {
   --radius: 0.625rem;
@@ -37,8 +38,12 @@
   --brand-soft: #fbefef;
   --brand-soft-strong: #f6dcdc;
 
-  /* Status (always paired with an icon or a label) */
-  --online: #c8283a;
+  /* Status (always paired with an icon or a label). Green is for "good" only. */
+  --online: #1f9d55;
+  --success: #15803d;
+  --success-foreground: #ffffff;
+  --success-soft: #edf7f0;
+  --success-border: #c3e6cf;
   --warning: #b45309;
   --warning-soft: #fdf3e3;
   --warning-border: #f3d9ae;
@@ -106,7 +111,11 @@
   --brand-soft: rgb(201 54 60 / 0.14);
   --brand-soft-strong: rgb(201 54 60 / 0.24);
 
-  --online: #f0565c;
+  --online: #34c26b;
+  --success: #5cd18a;
+  --success-foreground: #0b2e18;
+  --success-soft: rgb(52 194 107 / 0.12);
+  --success-border: rgb(52 194 107 / 0.3);
   --warning: #f5b453;
   --warning-soft: rgb(245 180 83 / 0.1);
   --warning-border: rgb(245 180 83 / 0.28);
@@ -177,6 +186,10 @@
   --color-brand-soft: var(--brand-soft);
   --color-brand-soft-strong: var(--brand-soft-strong);
   --color-online: var(--online);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-success-border: var(--success-border);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-warning-border: var(--warning-border);

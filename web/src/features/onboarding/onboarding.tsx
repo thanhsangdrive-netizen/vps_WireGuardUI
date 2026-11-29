@@ -383,11 +383,11 @@ function Guide({ steps, iface, setIface, finished, app, dismiss, ifaceCount }: {
         )}
         <div
           aria-live="polite"
-          className={cn('flex items-center gap-3 rounded-lg border px-4 py-3 text-sm', connected ? 'border-brand-soft-strong bg-brand-soft' : 'bg-muted/40')}
+          className={cn('flex items-center gap-3 rounded-lg border px-4 py-3 text-sm', connected ? 'border-success-border bg-success-soft' : 'bg-muted/40')}
         >
           {connected ? (
             <>
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"><Check className="size-3.5" /></span>
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-success text-success-foreground"><Check className="size-3.5" /></span>
               <span><strong className="font-semibold">{t('Connected!')}</strong> <span className="text-muted-foreground">{t('{name} is using the VPN.', { name: client.name })}</span></span>
             </>
           ) : (

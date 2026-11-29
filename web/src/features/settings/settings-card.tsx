@@ -78,7 +78,7 @@ export function KeyValue({ rows, className }: { rows: [ReactNode, ReactNode][]; 
 /** "On" (brand, with a check) or "Off" (neutral). */
 export function OnOffBadge({ on }: { on: boolean }) {
   return on
-    ? <Badge className="border-brand-soft-strong bg-brand-soft text-brand-text"><Check />{t('On')}</Badge>
+    ? <Badge className="border-success-border bg-success-soft text-success"><Check />{t('On')}</Badge>
     : <Badge variant="outline" className="text-muted-foreground">{t('Off')}</Badge>;
 }
 

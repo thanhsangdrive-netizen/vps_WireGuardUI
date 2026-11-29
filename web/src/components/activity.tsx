@@ -50,8 +50,7 @@ const TONE_CLASS: Record<EventTone, string> = {
   brand: 'bg-brand-soft text-brand-text',
   danger: 'bg-danger-soft text-danger',
   warning: 'bg-warning-soft text-warning',
-  // No green: "good" events use the neutral foreground
-  good: 'bg-foreground/[0.06] text-foreground',
+  good: 'bg-success-soft text-success',
   '': 'bg-muted text-muted-foreground',
 };
 

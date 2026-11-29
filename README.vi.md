@@ -1,25 +1,92 @@
-<p><img src="public/logo-wordmark.svg" alt="WireGuard UI" width="300"></p>
+<p align="center"><img src="public/logo-wordmark.svg" alt="WireGuard UI" width="320"></p>
 
-[English](README.md) · **Tiếng Việt**
+<h3 align="center">Máy chủ VPN của riêng bạn, dựng xong trong vài phút,<br>với bảng điều khiển cho bạn thấy mọi thứ.</h3>
 
-Máy chủ VPN WireGuard tự host: cài bằng một lệnh, quản lý ngay trên trình duyệt. Thêm thiết bị bằng mã QR, bật hoặc tắt từng thiết bị, đặt giới hạn dữ liệu và hạn dùng, xem ai đang kết nối và dùng bao nhiêu dữ liệu.
+<p align="center">
+  Một lệnh biến máy chủ Linux trống thành VPN WireGuard có giao diện web hiện đại.<br>
+  Thêm điện thoại bằng mã QR, thêm laptop bằng một dòng lệnh, rồi xem ai đang trực tuyến, dùng bao nhiêu và lưu lượng đi đâu.
+</p>
 
-![Trang Tổng quan: số thiết bị trực tuyến, tốc độ trực tiếp, lưu lượng hôm nay và tình trạng máy chủ](docs/screenshots/vi/dashboard.webp)
+<p align="center">
+  <a href="#cài-đặt-một-lệnh"><img src="https://img.shields.io/badge/c%C3%A0i%20%C4%91%E1%BA%B7t-m%E1%BB%99t%20l%E1%BB%87nh-88171A?style=flat-square" alt="Cài bằng một lệnh"></a>
+  <img src="https://img.shields.io/badge/WireGuard-trong%20kernel-88171A?style=flat-square&logo=wireguard&logoColor=white" alt="WireGuard">
+  <img src="https://img.shields.io/badge/m%C3%A1y%20ch%E1%BB%A7-kh%C3%B4ng%20c%E1%BA%A7n%20npm%2C%20Docker-3F3F46?style=flat-square" alt="Không cần npm hay Docker">
+  <img src="https://img.shields.io/badge/RAM-kho%E1%BA%A3ng%2040%20MB-3F3F46?style=flat-square" alt="Khoảng 40 MB RAM">
+  <a href="README.md"><img src="https://img.shields.io/badge/ng%C3%B4n%20ng%E1%BB%AF-Ti%E1%BA%BFng%20Vi%E1%BB%87t%20%7C%20English-3F3F46?style=flat-square" alt="Tiếng Việt và tiếng Anh"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-MIT-3F3F46?style=flat-square" alt="Giấy phép MIT"></a>
+</p>
 
-- **Cài bằng một lệnh** trên máy chủ Linux mới: WireGuard, tường lửa/NAT, giao diện web và chứng chỉ HTTPS (tùy chọn).
-- **Quản lý client đơn giản**: tạo client rồi quét mã QR trên điện thoại. Có thể tải file `.conf`, tải mã QR dạng PNG, hoặc gửi một link chia sẻ riêng có hạn dùng (có thể chỉ dùng được 1 lần).
-- **Một lệnh cho máy tính**: copy một dòng lệnh cho Windows, macOS hoặc Linux. Lệnh tự cài ứng dụng WireGuard chính thức, thêm cấu hình và kết nối, không cần tải file nào.
-- **Thống kê**: tốc độ trực tiếp, lưu lượng từ 1 giờ đến 90 ngày, các client dùng nhiều nhất, biểu đồ nhiệt theo thứ trong tuần và giờ, lịch sử từng lần kết nối và nhật ký thao tác.
-- **Kiểm soát**: giới hạn dữ liệu (cố định hoặc theo tháng), ngày giờ hết hạn, đổi khóa, tường lửa riêng cho từng client, chặn client nói chuyện với nhau, split hoặc full tunnel, IPv6, sao lưu và khôi phục.
-- **Bảo mật đăng nhập**: xác thực 2 lớp bằng ứng dụng xác thực và mã khôi phục, đăng nhập một lần (SSO) bằng Google, GitHub hoặc bất kỳ nhà cung cấp OpenID Connect nào (Authentik, Authelia, Keycloak, Entra ID, Okta…).
-- **Số liệu**: số liệu Prometheus và JSON, bảo vệ bằng bearer token. Tên số liệu giống wg-easy nên dùng lại được ngay các dashboard Grafana của wg-easy.
-- **Tiếng Anh và tiếng Việt**: ngôn ngữ theo trình duyệt, đổi được ở menu tài khoản hoặc trang đăng nhập.
-- **Nhóm**: chia client theo người hoặc thứ dùng chúng (Người dùng, Thiết bị, Địa điểm, Khách hoặc nhóm của riêng bạn), lọc theo nhóm, chuyển nhiều client cùng lúc và xem mức sử dụng của từng nhóm.
-- **Mạng**: mỗi interface WireGuard (`wg0`, `wg1`, …) là một mạng có trang riêng: trạng thái, tốc độ trực tiếp, các client, thông tin kết nối và cài đặt. **Mạng → Sơ đồ** là sơ đồ trực tiếp Internet → máy chủ → các mạng → client → mạng LAN phía sau client, có hiệu ứng lưu lượng. Trên điện thoại hiện dạng cây gọn.
-- **Thao tác nhanh**: bảng lệnh (`Ctrl/⌘ K`), phím tắt (`?` để xem tất cả), thao tác hàng loạt, xuất CSV, danh sách việc cần làm khi mới bắt đầu, và cảnh báo khi rời trang cài đặt mà chưa lưu.
-- **Cổng ra internet qua máy chủ khác**: các thiết bị bạn chọn ra internet từ một máy chủ thứ hai của bạn (nước khác, IP khác), mọi thứ còn lại giữ nguyên.
-- **Đầy đủ tùy chọn WireGuard**: nhiều interface (`wg0`, `wg1`, …), mạng site-to-site phía sau client, client tự giữ khóa riêng, MTU và khóa chia sẻ trước (PSK) cho từng client, endpoint và keepalive phía máy chủ, PreUp/PreDown, Table, FwMark, đổi khóa máy chủ và nhập `wg0.conf` có sẵn.
-- **Nhỏ gọn, tự chứa**: một tiến trình Node.js, lưu bằng SQLite. Server không dùng gói npm nào, còn giao diện web (React và shadcn/ui) được build sẵn trong `public/`, nên máy chủ không bao giờ cần npm hay bước build.
+<p align="center">
+  <a href="#cài-đặt-một-lệnh"><b>Cài đặt</b></a> ·
+  <a href="#hình-ảnh"><b>Hình ảnh</b></a> ·
+  <a href="#chạy-thử-trên-máy-chế-độ-demo"><b>Chạy thử</b></a> ·
+  <a href="CHANGELOG.md"><b>Nhật ký thay đổi</b></a> ·
+  <a href="README.md"><b>English</b></a>
+</p>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash
+```
+
+![Tổng quan: thiết bị trực tuyến, tốc độ trực tiếp, lưu lượng hôm nay và tình trạng máy chủ](docs/screenshots/vi/dashboard.webp)
+
+## Vì sao chọn WireGuard UI
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Chạy được sau vài phút
+Một lệnh cài WireGuard, quy tắc tường lửa, chứng chỉ HTTPS hợp lệ và bảng điều khiển. Không Docker, không npm, không phải sửa file cấu hình nào. Chạy lại lệnh đó để cập nhật, thiết bị và lịch sử vẫn giữ nguyên.
+
+</td>
+<td width="50%" valign="top">
+
+### Thêm thiết bị trong 30 giây
+Điện thoại quét mã QR. Windows, macOS và Linux dán một dòng lệnh: nó cài ứng dụng WireGuard chính thức, thêm cấu hình và kết nối luôn. Hoặc gửi một link riêng, dùng một lần là hết hạn.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### Thấy rõ chuyện gì đang diễn ra
+Ai đang trực tuyến, tốc độ trực tiếp, lưu lượng theo từng thiết bị và từng nhóm, sơ đồ trực tiếp của cả mạng, các trang web thiết bị truy cập và từng kết nối của chúng.
+
+</td>
+<td valign="top">
+
+### Mọi thứ trong tầm tay
+Giới hạn dung lượng và ngày hết hạn, tường lửa riêng cho từng thiết bị, chặn trang web, địa chỉ và cổng cho mọi người hoặc một nhóm, và nút bật tắt cho từng thiết bị.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### Không chỉ là VPN cho điện thoại
+Vào mạng LAN ở văn phòng hay ở nhà từ bất cứ đâu, chạy nhiều mạng tách biệt, hoặc cho một số thiết bị ra internet qua máy chủ thứ hai ở nước khác.
+
+</td>
+<td valign="top">
+
+### An toàn, và chỉ của riêng bạn
+HTTPS, xác thực 2 lớp, đăng nhập một lần bằng Google, GitHub hoặc OpenID Connect, và nhật ký ghi lại mọi thay đổi. Không gửi dữ liệu đi đâu, không cần tài khoản cloud: mọi thứ nằm trên máy chủ của bạn.
+
+</td>
+</tr>
+</table>
+
+Đủ nhẹ cho gói VPS nhỏ nhất, có tiếng Việt và tiếng Anh, có giao diện tối, và cài lên điện thoại như một ứng dụng.
+
+## Dùng để làm gì
+
+- **Wi-Fi công cộng vẫn an toàn.** Điện thoại và laptop đi qua máy chủ của riêng bạn khi dùng Wi-Fi ở quán cà phê, khách sạn, sân bay.
+- **Vào mạng văn phòng hay ở nhà từ bên ngoài.** Truy cập NAS, camera, máy in hoặc máy chủ file qua một router hay một máy Linux nhỏ đặt tại đó, không cần mở cổng (port forwarding).
+- **VPN cho cả nhóm, không tính phí theo người.** Mỗi thiết bị một cấu hình, chia theo nhóm, xem mỗi người dùng bao nhiêu, và cắt quyền truy cập chỉ bằng một cú bấm khi có người nghỉ việc.
+- **Một địa chỉ IP ở nước khác.** Một số thiết bị bạn chọn đi ra internet qua máy chủ thứ hai (Singapore, Mỹ, bất cứ đâu bạn thuê được), các thiết bị còn lại vẫn như cũ.
+- **Khách và cộng tác viên.** Quyền truy cập tự hết vào một ngày nhất định hoặc khi dùng hết dung lượng, gửi đi bằng một link chỉ dùng được một lần.
+- **Mạng sạch hơn.** Chặn tên miền quảng cáo, cờ bạc hay mã độc, cả một đuôi tên miền hoặc một cổng cho mọi người, có ngoại lệ cho những nhóm cần dùng.
 
 ## Hình ảnh
 
@@ -43,6 +110,44 @@ Máy chủ VPN WireGuard tự host: cài bằng một lệnh, quản lý ngay tr
 <td align="center"><img src="docs/screenshots/vi/mobile.webp" alt="Tổng quan trên điện thoại" width="45%"> <img src="docs/screenshots/vi/mobile-map.webp" alt="Sơ đồ mạng trên điện thoại" width="45%"><br><b>Trên điện thoại.</b> Thanh điều hướng ở dưới, sơ đồ mạng chuyển thành dạng cây.</td>
 </tr>
 </table>
+
+## Toàn bộ tính năng
+
+**Thiết bị**
+- Mã QR cho điện thoại, file `.conf` hoặc mã QR dạng PNG, và link chia sẻ riêng có hạn dùng (có thể chỉ dùng được một lần).
+- Một dòng lệnh cho Windows, macOS hoặc Linux: cài ứng dụng WireGuard chính thức, thêm cấu hình và kết nối, không phải tải file nào.
+- Nhóm (Người dùng, Thiết bị, Địa điểm, Khách hoặc nhóm của riêng bạn) để lọc, thao tác nhiều thiết bị cùng lúc và so sánh lượng dùng.
+- Thiết bị tự giữ khóa riêng, MTU và preshared key riêng cho từng thiết bị, đổi khóa.
+
+**Theo dõi**
+- Tốc độ trực tiếp, lưu lượng từ 1 giờ đến 90 ngày, thiết bị dùng nhiều nhất, lượng dùng theo nhóm và biểu đồ nhiệt theo thứ và giờ.
+- **Mạng → Sơ đồ**: sơ đồ trực tiếp Internet → máy chủ → các mạng → thiết bị → mạng LAN phía sau, có hiệu ứng lưu lượng. Trên điện thoại là dạng cây gọn.
+- Giám sát: trang web mỗi thiết bị tra cứu, mọi địa chỉ và cổng nó kết nối tới, từng phiên kết nối kèm IP công khai, dòng thời gian của từng thiết bị và nhật ký thao tác. Tất cả xuất được ra CSV.
+- Số liệu Prometheus và JSON với bearer token. Tên số liệu giống wg-easy, nên dùng luôn được các dashboard Grafana của wg-easy.
+
+**Kiểm soát**
+- Giới hạn dung lượng (một lần hoặc theo tháng), ngày giờ hết hạn, và nút bật tắt cho từng thiết bị.
+- Tường lửa riêng cho từng thiết bị, cách ly client, split hoặc full tunnel, IPv6.
+- Chặn trang web, địa chỉ và cổng cho mọi người, một nhóm hoặc một thiết bị, có quy tắc cho phép làm ngoại lệ.
+
+**Mạng**
+- Nhiều interface (`wg0`, `wg1`, …), mỗi interface là một mạng có trang, cài đặt và client riêng.
+- Site-to-site: mạng LAN phía sau một thiết bị, các thiết bị khác vào được.
+- Cổng ra internet qua máy chủ khác, chọn được cách xử lý khi máy đó mất kết nối.
+- Đủ tùy chọn WireGuard: endpoint và keepalive phía máy chủ, PreUp/PreDown, Table, FwMark, đổi khóa máy chủ.
+- Tiếp quản máy chủ WireGuard đang chạy sẵn (ví dụ dựng bằng *wireguard-install*), giữ nguyên khóa và các peer nên không thiết bị nào phải cấu hình lại.
+
+**Bảo mật**
+- HTTPS với chứng chỉ Let's Encrypt (Caddy) hoặc chứng chỉ tự ký.
+- Xác thực 2 lớp bằng ứng dụng xác thực, kèm mã khôi phục.
+- Đăng nhập một lần bằng Google, GitHub hoặc bất kỳ nhà cung cấp OpenID Connect nào (Authentik, Authelia, Keycloak, Entra ID, Okta…).
+- Nhật ký đăng nhập và thay đổi, sao lưu và khôi phục.
+
+**Dùng hằng ngày**
+- Hướng dẫn cài đặt ở lần đăng nhập đầu, chờ đến khi thiết bị đầu tiên thật sự kết nối.
+- Bảng lệnh (`Ctrl/⌘ K`), phím tắt (`?` để xem danh sách), thao tác hàng loạt, cảnh báo khi rời trang chưa lưu.
+- Giao diện sáng và tối, tiếng Việt và tiếng Anh, cài lên điện thoại hoặc máy tính như một ứng dụng.
+- Nhỏ gọn: một tiến trình Node.js và SQLite. Server không dùng gói npm nào, giao diện web (React và shadcn/ui) đã build sẵn trong `public/`, nên máy chủ không bao giờ cần npm hay bước build.
 
 ---
 
@@ -600,3 +705,7 @@ web/                  mã nguồn giao diện web: React, TypeScript, Tailwind C
 public/               giao diện web đã build mà server phục vụ (từ web/, được commit)
 test/                 unit test node:test
 ```
+
+## Giấy phép
+
+[MIT](LICENSE): được tự do dùng, sửa và chia sẻ, kể cả cho mục đích thương mại. Chỉ cần giữ lại thông báo bản quyền.

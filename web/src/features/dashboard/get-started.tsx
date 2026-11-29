@@ -105,7 +105,7 @@ export function GetStarted({ status, clients, groupCount, initialPassword, onNew
               {t('{done} of {total} done. Finish setting up your VPN.', { done, total: steps.length })}
             </p>
           </div>
-          <MiniBar value={done} max={steps.length} label={t('Setup progress')} className="h-2" />
+          <MiniBar value={done} max={steps.length} tone="online" label={t('Setup progress')} className="h-2" />
           <div className="mt-auto">
             <Button variant="outline" size="sm" onClick={() => openOnboarding()}><Zap />{t('Open the setup guide')}</Button>
           </div>
@@ -119,7 +119,7 @@ export function GetStarted({ status, clients, groupCount, initialPassword, onNew
                 <span
                   className={cn(
                     'grid size-7 shrink-0 place-items-center rounded-full border text-xs font-semibold tabular-nums',
-                    s.done ? 'border-transparent bg-brand text-primary-foreground' : isNext ? 'border-brand/40 bg-background text-brand-text' : 'bg-background text-muted-foreground',
+                    s.done ? 'border-transparent bg-success text-success-foreground' : isNext ? 'border-brand/40 bg-background text-brand-text' : 'bg-background text-muted-foreground',
                   )}
                   aria-hidden
                 >

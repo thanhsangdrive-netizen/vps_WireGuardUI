@@ -197,7 +197,7 @@ function Tiles({ summary, live, day }: { summary: any; live: any; day: any }) {
           </span>
         )}
       >
-        <MiniBar value={online} max={summary.clients.enabled} label={t('Online now')} className="mb-2" />
+        <MiniBar value={online} max={summary.clients.enabled} tone="online" label={t('Online now')} className="mb-2" />
       </StatCard>
       <StatCard
         label={t('Throughput')}

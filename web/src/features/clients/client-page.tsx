@@ -366,7 +366,7 @@ function DetailsTab({ c, iface, multi }: { c: Client; iface?: any; multi: boolea
             {c.exit && (
               <Row label={t('Internet exit')}>
                 <div className="grid gap-0.5">
-                  <span>{exitState(c)}</span>
+                  <span className="inline-flex items-center gap-2"><StatusDot online={c.enabled && !!c.exit.online} pulse={false} />{exitState(c)}</span>
                   <span className="text-xs text-muted-foreground">
                     {t('{n} devices go out through it', { n: c.exit.users })} ({c.exit.for === 'all' ? t('every device on this network') : t('chosen groups and devices')})
                   </span>

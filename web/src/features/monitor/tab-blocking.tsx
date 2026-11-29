@@ -60,7 +60,7 @@ function Scope({ r, groups }: { r: any; groups: Group[] }) {
 
 function ActionPill({ action }: { action: string }) {
   return action === 'allow'
-    ? <Pill icon={Check}>{t('Allow')}</Pill>
+    ? <Pill icon={Check} tone="success">{t('Allow')}</Pill>
     : <Pill tone="danger" icon={Ban}>{t('Block')}</Pill>;
 }
 

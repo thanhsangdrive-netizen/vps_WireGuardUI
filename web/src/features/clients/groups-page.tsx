@@ -159,7 +159,7 @@ function UngroupedCard({ n }: { n: number }) {
         <div className="mt-auto">
           {n
             ? <Button variant="outline" size="sm" asChild><a href="#/clients?group=none"><Users />{t('Sort them')}</a></Button>
-            : <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"><CheckCircle2 className="size-4" />{t('Every client has a group')}</span>}
+            : <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"><CheckCircle2 className="size-4 text-success" />{t('Every client has a group')}</span>}
         </div>
       </CardContent>
     </Card>

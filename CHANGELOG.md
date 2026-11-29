@@ -5,6 +5,19 @@ update needs your attention (a new interface, changed behaviour), the minor numb
 the patch number for fixes. Settings → About shows the version and the build (the git commit it was
 made from), so two installs of the same version can still be told apart.
 
+## 2.1.0 (2026-11-29)
+
+### Changed
+- Green is back for good states: online and connected dots, running networks, success messages,
+  the "On" and "Up to date" badges, allow rules, finished setup steps and a working internet exit.
+  Blue and purple stay out.
+- The password strength bar turns green only for good and strong passwords.
+- README: a new introduction (why use it, what people use it for, all features at a glance) and
+  install steps for the public repository.
+
+### Added
+- A LICENSE file (MIT).
+
 ## 2.0.0 (2026-11-29)
 
 ### Changed
