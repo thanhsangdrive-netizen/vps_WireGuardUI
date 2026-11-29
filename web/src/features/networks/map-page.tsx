@@ -761,7 +761,6 @@ function ClientNode({ r, X, reduceMotion, tip }: {
   return (
     <>
       <NodeShell x={X.cli} y={r.y} w={W.cli} h={NODE_H} href={`#/clients/${c.id}`} label={c.name} dim={!c.enabled} {...tip(`cli-${c.id}`, content)}>
-        {color && <rect x={0} y={10} width={3} height={NODE_H - 20} rx={1.5} style={{ fill: color }} />}
         <IconTile icon={clientIcon(c)} h={NODE_H} color={color} />
         <text x={50} y={22} className="fill-foreground text-[13px] font-semibold">{fit(c.name, W.cli - 50 - addrW - 22, F_TITLE)}</text>
         <text x={W.cli - 12} y={22} textAnchor="end" className="fill-muted-foreground font-mono text-[11px]">{addr}</text>

@@ -1,7 +1,7 @@
 // Settings → About: version and system information.
 
-import { t } from '@/i18n';
-import { fmtDuration } from '@/lib/format';
+import { t, th } from '@/i18n';
+import { fmtDate, fmtDuration } from '@/lib/format';
 import { useApp } from '@/app/context';
 import { SettingsCard, KeyValue, CardSkeleton } from './settings-card';
 
@@ -18,6 +18,13 @@ export function AboutSection() {
           <span className="grid gap-0.5">
             <span className="text-[17px] font-semibold tracking-tight">WireGuard UI</span>
             <span className="text-sm font-normal text-muted-foreground">{t('Version {version}', { version: st.version })}</span>
+            {st.build?.commit && (
+              <span className="text-xs font-normal text-muted-foreground">
+                {st.build.date
+                  ? th('Build {commit} from {date}', { commit: <span className="font-mono">{st.build.commit}</span>, date: fmtDate(Date.parse(st.build.date)) })
+                  : th('Build {commit}', { commit: <span className="font-mono">{st.build.commit}</span> })}
+              </span>
+            )}
           </span>
         </span>
       )}

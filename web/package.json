@@ -1,7 +1,7 @@
 {
   "name": "wireguard-ui-web",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "description": "Web UI of WireGuard UI (React + shadcn/ui). Builds into ../public, which the server serves.",
   "scripts": {

@@ -111,9 +111,9 @@ function StrengthHint({ value }: { value: string }) {
 function GoodPracticeCard() {
   const items = [
     t('Turn on two-factor sign-in, so a leaked password alone is not enough.'),
-    th('Serve the panel over HTTPS ({cmd}) or keep it behind a firewall.', { cmd: <Code>install.sh --domain vpn.example.com</Code> }),
+    th('Serve the panel over HTTPS ({cmd}) or keep it behind a firewall.', { cmd: <Code>sudo bash /opt/wireguard-ui/install.sh --domain vpn.example.com</Code> }),
     t('Whoever signs in here controls the server. Share the password with nobody.'),
-    th('Forgot it? Run {cmd} on the server.', { cmd: <Code>sudo bash install.sh --reset-password</Code> }),
+    th('Forgot it? Run {cmd} on the server.', { cmd: <Code>sudo bash /opt/wireguard-ui/install.sh --reset-password</Code> }),
   ];
   return (
     <SettingsCard title={t('Good practice')}>

@@ -93,7 +93,6 @@ function GroupCard({ g }: { g: GroupInfo }) {
 
   return (
     <Card className="group/card gap-0 overflow-hidden py-0 shadow-card transition-colors hover:border-foreground/20" data-group-card={g.id}>
-      <div className="h-1" style={{ background: groupColor(g.color) }} aria-hidden />
       <CardContent className="flex flex-1 flex-col gap-5 p-5">
         <div className="flex items-start gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-lg" style={tint(g.color)}><meta.icon className="size-5" /></span>
@@ -146,7 +145,7 @@ function Stat({ value, label }: { value: React.ReactNode; label: string }) {
 function UngroupedCard({ n }: { n: number }) {
   return (
     <Card className="gap-0 border-dashed bg-transparent py-0 shadow-none" data-group-card="none">
-      <CardContent className="flex flex-1 flex-col gap-5 p-5 pt-6">
+      <CardContent className="flex flex-1 flex-col gap-5 p-5">
         <div className="flex items-start gap-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Users className="size-5" /></span>
           <div className="min-w-0 flex-1">

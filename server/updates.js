@@ -133,6 +133,7 @@ function createUpdater({ config, log, onEvent = () => {} }) {
       kernel: config.mock ? '6.8.0-49-generic' : os.release(),
       module,
       app: config.version,
+      appCommit: config.build?.commit || null,
       node: process.version,
       packageManager: pm,
       reboot: rebootRequired(),

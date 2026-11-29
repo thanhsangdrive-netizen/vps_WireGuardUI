@@ -1,7 +1,7 @@
 'use strict';
 
 // Reset the admin password from the command line:
-//   sudo bash install.sh --reset-password
+//   sudo bash /opt/wireguard-ui/install.sh --reset-password
 //   WGUI_NEW_PASSWORD=… node server/reset-password.js   (random password if unset)
 
 const config = require('./config');

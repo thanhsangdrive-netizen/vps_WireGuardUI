@@ -20,6 +20,8 @@ export interface InterfaceStatus {
 
 export interface Status {
   version: string;
+  /** The git commit the server runs from and its date; nulls when unknown. */
+  build?: { commit: string | null; date: string | null };
   mock: boolean;
   demo?: boolean;
   interfaces: InterfaceStatus[];

@@ -50,19 +50,42 @@ Máy chủ VPN WireGuard tự host: cài bằng một lệnh, quản lý ngay tr
 
 Yêu cầu: một máy chủ Linux (Ubuntu 22.04+, Debian 11+, Rocky/Alma/RHEL 9, Fedora, Arch hoặc openSUSE) có systemd, IP công khai và quyền root. Gói VPS nhỏ nhất thường là đủ, xem [Chọn máy chủ](#chọn-máy-chủ).
 
-Copy thư mục này lên máy chủ rồi chạy trình cài đặt:
+SSH vào máy chủ rồi chạy:
 
 ```bash
-scp -r WireGuardUI root@YOUR_SERVER:/root/
-ssh root@YOUR_SERVER 'bash /root/WireGuardUI/install.sh'
+curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash
 ```
 
-Hoặc từ bản git checkout trên máy chủ:
+Nếu đã có tên miền trỏ về máy chủ, thêm nó vào để có HTTPS với chứng chỉ thật (nên dùng, xem [HTTPS](#https-nên-dùng)):
 
 ```bash
-git clone https://github.com/<you>/wireguard-ui.git && cd wireguard-ui
+curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --domain vpn.example.com
+```
+
+Trình cài đặt tải bản mới nhất từ repository này, cài WireGuard và giao diện web, rồi giữ một bản sao của chính nó ở `/opt/wireguard-ui/install.sh` để sau này cập nhật, đặt lại mật khẩu hoặc gỡ cài đặt. Các tùy chọn trong [Tùy chọn của trình cài đặt](#tùy-chọn-của-trình-cài-đặt) đặt sau `bash -s --`.
+
+<details>
+<summary>Đọc script trước khi chạy, hoặc cài từ bản git clone</summary>
+
+Tải trình cài đặt về, đọc, rồi chạy. Chạy riêng như vậy, nó tự tải phần còn lại từ GitHub:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh
+less install.sh
+sudo bash install.sh --domain vpn.example.com
+```
+
+Hoặc clone repository, khi đó trình cài đặt dùng file trong bản clone:
+
+```bash
+git clone https://github.com/theweakestharrison/WireGuardUI.git
+cd WireGuardUI
 sudo bash install.sh
 ```
+
+Muốn cài từ một bản fork, đặt `WGUI_TARBALL` bằng file nén của fork đó, ví dụ `curl -fsSL <fork>/install.sh | sudo WGUI_TARBALL=https://github.com/<user>/WireGuardUI/archive/refs/heads/main.tar.gz bash`. Thêm `WGUI_TARBALL_SHA256=<sha256>` để kiểm tra file nén theo một mã checksum đã biết.
+
+</details>
 
 Khi xong, trình cài đặt in ra địa chỉ và mật khẩu quản trị:
 
@@ -86,13 +109,15 @@ Giao diện dùng HTTPS với chứng chỉ tự ký, nên trình duyệt sẽ c
 
 ### HTTPS (nên dùng)
 
-Trỏ một tên miền về máy chủ rồi truyền nó cho trình cài đặt. Caddy được cài làm reverse proxy và tự lấy chứng chỉ Let's Encrypt. Khi đó giao diện web chỉ nghe trên localhost:
+Trỏ một tên miền về máy chủ (bản ghi `A` với IP của máy chủ) rồi truyền nó cho trình cài đặt bằng `--domain`, như ở trên. Caddy được cài làm reverse proxy và tự lấy chứng chỉ Let's Encrypt. Khi đó giao diện web chỉ nghe trên localhost.
+
+Thêm HTTPS cho bản đã cài:
 
 ```bash
-sudo bash install.sh --domain vpn.example.com
+sudo bash /opt/wireguard-ui/install.sh --domain vpn.example.com
 ```
 
-Có thể thêm HTTPS sau bằng cách chạy lại trình cài đặt với `--domain`. Cổng 80 và 443 phải còn trống (không có web server nào khác) và truy cập được từ internet.
+Cổng 80 và 443 phải còn trống (không có web server nào khác) và truy cập được từ internet.
 
 ### Chọn máy chủ
 
@@ -142,19 +167,21 @@ Cần kiểm tra trước khi mua:
 | `--force` | | Thay thế interface WireGuard hoặc `wg0.conf` không do công cụ này tạo, không nhập vào (có giữ bản sao lưu) |
 | `--reset-password` | | In ra mật khẩu quản trị mới (hoặc đặt mật khẩu truyền qua `--password`) |
 
-Các tùy chọn này chỉ áp dụng cho lần cài đầu tiên. Sau đó mọi thứ đổi trong **Cài đặt**.
-
-### Cài bằng một dòng `curl | bash`
-
-Sau khi đưa repository lên mạng, đặt `WGUI_TARBALL` ở đầu `install.sh` (hoặc trong biến môi trường) bằng URL file tarball. Khi đó ai cũng cài được bằng:
+Các tùy chọn này chỉ áp dụng cho lần cài đầu tiên. Sau đó mọi thứ đổi trong **Cài đặt**. Với lệnh cài một dòng, đặt chúng sau `bash -s --`, ví dụ:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/<you>/wireguard-ui/main/install.sh | sudo WGUI_TARBALL=https://github.com/<you>/wireguard-ui/archive/refs/heads/main.tar.gz bash
+curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --ipv6 --dns 9.9.9.9
 ```
 
 ### Cập nhật
 
-Chạy lại trình cài đặt. Nó thay chương trình và Node.js, cập nhật `wireguard-tools`, và giữ nguyên mọi client, cài đặt và lịch sử lưu lượng.
+```bash
+sudo bash /opt/wireguard-ui/install.sh
+```
+
+Lệnh này tải bản mới nhất từ GitHub, thay chương trình và Node.js, cập nhật `wireguard-tools`, và giữ nguyên mọi client, cài đặt và lịch sử lưu lượng. Bản cài trước phiên bản 2.0.0 chưa có bản sao trong `/opt/wireguard-ui`: hãy chạy lệnh cài một dòng một lần thay vào đó. Nếu cài từ bản git clone, chạy `git pull` rồi `sudo bash install.sh` trong thư mục clone.
+
+Cuối cùng nó báo đã cập nhật từ phiên bản nào lên phiên bản nào, ví dụ `Updated from v1.0.0 to v2.0.0 (3f2a1bc)`. Số phiên bản theo [semantic versioning](https://semver.org), và [CHANGELOG.md](CHANGELOG.md) ghi những gì thay đổi ở mỗi phiên bản. **Cài đặt → Giới thiệu** hiện phiên bản đang chạy và bản dựng của nó: mã commit git tạo ra bản đó, nên hai bản cài cùng phiên bản vẫn phân biệt được.
 
 ### Giữ WireGuard luôn mới
 
@@ -172,17 +199,19 @@ Cập nhật từ web hoạt động với apt (Debian/Ubuntu), dnf/yum (họ Fe
 ### Gỡ cài đặt
 
 ```bash
-sudo bash install.sh --uninstall           # giữ dữ liệu trong /var/lib/wireguard-ui
-sudo bash install.sh --uninstall --purge   # xóa toàn bộ
+sudo bash /opt/wireguard-ui/install.sh --uninstall           # giữ dữ liệu trong /var/lib/wireguard-ui
+sudo bash /opt/wireguard-ui/install.sh --uninstall --purge   # xóa toàn bộ
 ```
 
 ---
 
 ## Docker (cách khác)
 
-Sửa `WG_HOST` trong `docker-compose.yml`, rồi:
+Clone repository và đặt `WG_HOST` trong `docker-compose.yml` bằng IP công khai hoặc tên miền của máy chủ, rồi:
 
 ```bash
+git clone https://github.com/theweakestharrison/WireGuardUI.git && cd WireGuardUI
+nano docker-compose.yml            # đặt WG_HOST
 docker compose up -d
 docker compose logs wireguard-ui   # hiện mật khẩu quản trị được tạo
 ```
@@ -196,6 +225,7 @@ Container cần `NET_ADMIN` và IP forwarding (đã đặt sẵn trong file comp
 Trên bất kỳ hệ điều hành nào có Node.js 22.13 trở lên:
 
 ```bash
+git clone https://github.com/theweakestharrison/WireGuardUI.git && cd WireGuardUI
 npm run demo
 ```
 
@@ -215,6 +245,8 @@ npm run build    # kiểm tra kiểu, rồi ghi ra ../public
 ```
 
 Quy ước (thành phần, màu sắc, bản dịch) nằm trong [web/CONVENTIONS.md](web/CONVENTIONS.md).
+
+Khi ra phiên bản mới, tăng `version` trong `package.json` và `web/package.json` (số cuối khi sửa lỗi, số giữa khi thêm tính năng, số đầu khi có thay đổi người dùng phải để ý) và thêm mục của nó lên đầu [CHANGELOG.md](CHANGELOG.md). `npm test` kiểm tra hai chỗ này khớp nhau. Bản dựng (commit và ngày) không cần làm gì: `git archive` và file tải về từ GitHub tự ghi vào `server/build.json`, còn trình cài đặt tự ghi khi cài từ một bản git checkout.
 
 ---
 
@@ -310,7 +342,7 @@ Mặc định các mạng tách biệt với nhau.
 
 ### Chuyển từ hệ thống WireGuard khác
 
-- **Bằng trình cài đặt:** `sudo bash install.sh --import` tiếp quản một `wg0` do script khác (ví dụ *wireguard-install*) dựng lên. Nó giữ nguyên khóa máy chủ, cổng, subnet và mọi peer, nên các thiết bị vẫn chạy mà không phải đổi gì.
+- **Bằng trình cài đặt:** `sudo bash install.sh --import` (hoặc `curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --import`) tiếp quản một `wg0` do script khác (ví dụ *wireguard-install*) dựng lên. Nó giữ nguyên khóa máy chủ, cổng, subnet và mọi peer, nên các thiết bị vẫn chạy mà không phải đổi gì.
 - **Trên giao diện:** **Mạng → Nhập cấu hình** dán hoặc tải lên bất kỳ `wg0.conf` máy chủ nào vào một mạng.
 - **Peer hiện ra thế nào:** peer được nhập hiện là client *Khóa trên thiết bị*, vì khóa riêng của chúng nằm trên thiết bị. Các comment như `### Client alice` trở thành tên client.
 
@@ -464,7 +496,7 @@ Cần biết:
 
 ### Xác thực 2 lớp
 
-**Cài đặt → Tài khoản và bảo mật → Bật xác thực 2 lớp**, quét mã QR bằng ứng dụng xác thực (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Aegis…) và lưu 10 mã khôi phục. Mỗi mã khôi phục dùng được một lần. Mã không dùng lại được, và nhập sai 5 lần sẽ kết thúc lượt đăng nhập. Mất điện thoại? `sudo bash install.sh --reset-password` cũng tắt xác thực 2 lớp.
+**Cài đặt → Tài khoản và bảo mật → Bật xác thực 2 lớp**, quét mã QR bằng ứng dụng xác thực (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Aegis…) và lưu 10 mã khôi phục. Mỗi mã khôi phục dùng được một lần. Mã không dùng lại được, và nhập sai 5 lần sẽ kết thúc lượt đăng nhập. Mất điện thoại? `sudo bash /opt/wireguard-ui/install.sh --reset-password` cũng tắt xác thực 2 lớp.
 
 ### Đăng nhập một lần (Google, GitHub, OpenID Connect)
 
@@ -532,7 +564,7 @@ Tiếng Anh và tiếng Việt. Ứng dụng theo ngôn ngữ của trình duy�
 | Kết nối được nhưng không có internet | Mạng → (một mạng) → Cài đặt → Định tuyến và tường lửa (nâng cao) → *Interface ra internet* phải khớp với `ip route show default` (ví dụ `eth0`, `ens3`) |
 | Banner "Interface is down" | `journalctl -u wireguard-ui -n 50` và `systemctl status wg-quick@wg0` |
 | Không vào được giao diện | `51821/tcp` đã mở chưa? Với `--domain`, DNS đã trỏ về máy chủ chưa và cổng 80/443 đã mở chưa? |
-| Quên mật khẩu | `sudo bash install.sh --reset-password` in ra mật khẩu mới (hoặc thêm `--password <mới>`) |
+| Quên mật khẩu | `sudo bash /opt/wireguard-ui/install.sh --reset-password` in ra mật khẩu mới (hoặc thêm `--password <mới>`) |
 | Thiết bị dùng cổng ra mất internet | Cổng ra có đang trực tuyến không (trang client của nó)? Nếu chọn không có internet khi cổng ra mất kết nối, đó là hành vi đúng. Xem nhật ký hoạt động |
 
 ## Cấu trúc dự án
@@ -559,6 +591,7 @@ server/               backend Node.js (không phụ thuộc)
   connect.js          lệnh cài đặt một dòng cho Windows, macOS và Linux
   store.js, db.js     SQLite (node:sqlite): schema và truy vấn
   routes.js, app.js   HTTP API và file tĩnh
+  version.js          phiên bản (package.json) và bản dựng (commit git, từ build.json hoặc git)
   routes-monitor.js   API giám sát và xuất CSV
   qr.js               tạo mã QR
   demo.js             WireGuard giả lập + dữ liệu demo

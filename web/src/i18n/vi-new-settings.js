@@ -11,4 +11,7 @@ export default {
   '{name} removed': 'Đã gỡ {name}',
   'Hidden': 'Đang ẩn',
   'Show {name} on the sign-in page': 'Hiện {name} trên trang đăng nhập',
+  'Build {commit} from {date}': 'Bản dựng {commit} ngày {date}',
+  'Build {commit}': 'Bản dựng {commit}',
+  'build {commit}': 'bản dựng {commit}',
 };

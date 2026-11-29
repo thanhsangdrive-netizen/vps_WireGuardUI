@@ -61,6 +61,7 @@ function createMetrics({ store, vpn, collector, config }) {
     const names = new Map(interfaces.map((i) => [i.id, i.name]));
     return {
       version: config.version,
+      commit: config.build?.commit || null,
       time: new Date().toISOString(),
       interfaces: interfaces.map(({ id, ...i }) => i),
       clients: clients.map(({ interfaceId, ...c }) => ({ ...c, interface: names.get(interfaceId) || null })),
@@ -82,7 +83,7 @@ function createMetrics({ store, vpn, collector, config }) {
       out.push(`# HELP ${name} ${help}`, `# TYPE ${name} ${type}`);
       for (const [l, v] of rows) out.push(`${name}${labels(l)} ${v}`);
     };
-    metric('wireguard_ui_info', 'gauge', 'WireGuard UI version.', [[{ version: config.version }, 1]]);
+    metric('wireguard_ui_info', 'gauge', 'WireGuard UI version.', [[{ version: config.version, commit: config.build?.commit || '' }, 1]]);
     metric('wireguard_interface_up', 'gauge', 'Whether the WireGuard interface is up.', interfaces.map((i) => [{ interface: i.name }, i.up ? 1 : 0]));
     metric('wireguard_configured_peers', 'gauge', 'Number of configured peers.', interfaces.map((i) => [{ interface: i.name }, i.configuredPeers]));
     metric('wireguard_enabled_peers', 'gauge', 'Number of enabled peers.', interfaces.map((i) => [{ interface: i.name }, i.enabledPeers]));

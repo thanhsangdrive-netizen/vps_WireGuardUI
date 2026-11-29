@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { version, build } = require('./version');
 
 const argv = new Set(process.argv.slice(2));
 
@@ -30,7 +31,8 @@ const mock = demo || argv.has('--mock') || bool(env.WGUI_MOCK) || process.platfo
 const devDataDir = path.join(__dirname, '..', demo ? 'data-demo' : 'data');
 
 module.exports = {
-  version: require('../package.json').version,
+  version,
+  build, // { commit, date } of the git commit this runs from, or nulls when unknown
   mock,
   demo,
 

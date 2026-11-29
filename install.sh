@@ -2,19 +2,19 @@
 #
 # WireGuard UI: one-click installer
 #
-#   sudo bash install.sh                            # install or update with sensible defaults
-#   sudo bash install.sh --domain vpn.example.com   # + automatic HTTPS (Caddy / Let's Encrypt)
+#   curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash
+#   curl -fsSL .../install.sh | sudo bash -s -- --domain vpn.example.com   # + automatic HTTPS
 #   sudo bash install.sh --help
 #
-# Re-running the script updates the app and keeps all clients, settings and history.
+# Re-running the script updates the app and keeps all clients, settings and history. It keeps a copy
+# of itself at /opt/wireguard-ui/install.sh for that (and for --reset-password and --uninstall).
 #
 set -Eeuo pipefail
 umask 022
 
-# --- Where to download the app from when the script is piped (curl | bash).
-# Set this to your fork's tarball after publishing the repository, e.g.
-#   https://github.com/<you>/wireguard-ui/archive/refs/heads/main.tar.gz
-WGUI_TARBALL="${WGUI_TARBALL:-}"
+# --- Where to download the app from when the script does not sit in the project folder
+# (curl | bash, or the copy in /opt/wireguard-ui). Set WGUI_TARBALL to install from a fork.
+WGUI_TARBALL="${WGUI_TARBALL:-https://github.com/theweakestharrison/WireGuardUI/archive/refs/heads/main.tar.gz}"
 
 INSTALL_DIR="/opt/wireguard-ui"
 DATA_DIR="/var/lib/wireguard-ui"
@@ -408,26 +408,40 @@ else
   [[ -n "$WGUI_TARBALL" ]] || die "Run this script from the project folder, or set WGUI_TARBALL to the release tarball URL."
   info "Downloading $WGUI_TARBALL"
   curl -fsSL --retry 3 -o "$TMP/app.tar.gz" "$WGUI_TARBALL"
+  # Optional pin: WGUI_TARBALL_SHA256 checks the archive; otherwise HTTPS to GitHub is the trust
   if [[ -n "${WGUI_TARBALL_SHA256:-}" ]]; then
     echo "$WGUI_TARBALL_SHA256  $TMP/app.tar.gz" | sha256sum -c --quiet - || die "The downloaded archive does not match WGUI_TARBALL_SHA256."
-  else
-    warn "No WGUI_TARBALL_SHA256 given. The download is trusted on HTTPS alone."
   fi
   mkdir -p "$TMP/src"
   tar -xzf "$TMP/app.tar.gz" -C "$TMP/src" --strip-components=1
   SRC="$TMP/src"
   [[ -f "$SRC/server/index.js" ]] || die "The downloaded archive does not contain WireGuard UI."
 fi
+app_version() { grep -s -m1 '"version"' "$1/package.json" | sed -E 's/.*"([0-9][^"]*)".*/\1/' || true; }
+app_commit() { grep -s -m1 '"commit"' "$1/server/build.json" | sed -nE 's/.*"commit": *"([0-9a-f]{7,40})".*/\1/p' || true; }
+PREV_VERSION="$(app_version "$INSTALL_DIR/app")"
+PREV_COMMIT="$(app_commit "$INSTALL_DIR/app")"
 rm -rf "$INSTALL_DIR/app.new"
 mkdir -p "$INSTALL_DIR/app.new"
 cp -r "$SRC/server" "$SRC/public" "$SRC/package.json" "$INSTALL_DIR/app.new/"
 if [[ -f "$SRC/LICENSE" ]]; then cp "$SRC/LICENSE" "$INSTALL_DIR/app.new/"; fi
+# From a git checkout, record the commit (a git archive or GitHub tarball has it filled in already)
+if [[ -z "$(app_commit "$INSTALL_DIR/app.new")" && -e "$SRC/.git" ]] && command -v git >/dev/null 2>&1; then
+  BUILD_JSON="$(git -c safe.directory='*' -C "$SRC" log -1 --format='{ "commit": "%h", "date": "%cI" }' 2>/dev/null || true)"
+  if [[ "$BUILD_JSON" == *'"commit"'* ]]; then printf '%s\n' "$BUILD_JSON" > "$INSTALL_DIR/app.new/server/build.json"; fi
+fi
 rm -rf "$INSTALL_DIR/app"
 mv "$INSTALL_DIR/app.new" "$INSTALL_DIR/app"
+# A copy of this installer for updates, password resets and uninstalling. Replaced with mv, so a
+# copy that is running right now keeps reading its old file.
+if [[ -f "$SRC/install.sh" ]]; then
+  cp "$SRC/install.sh" "$INSTALL_DIR/install.sh.new" && mv -f "$INSTALL_DIR/install.sh.new" "$INSTALL_DIR/install.sh"
+fi
 chown -R root:root "$INSTALL_DIR"
 chmod -R u=rwX,go=rX "$INSTALL_DIR"
-APP_VERSION="$(grep -m1 '"version"' "$INSTALL_DIR/app/package.json" | sed -E 's/.*"([0-9][^"]*)".*/\1/' || true)"
-ok "WireGuard UI v${APP_VERSION:-?}"
+APP_VERSION="$(app_version "$INSTALL_DIR/app")"
+APP_COMMIT="$(app_commit "$INSTALL_DIR/app")"
+ok "WireGuard UI v${APP_VERSION:-?}${APP_COMMIT:+ (build $APP_COMMIT)}"
 
 # --------------------------------------------------------------- settings
 step "Configuring"
@@ -698,7 +712,13 @@ if [[ -n "$SHOW_PW" ]]; then
   printf '    %sUsername:%s  admin\n' "$BOLD" "$RESET"
   printf '    %sPassword:%s  %s   %s(change it in Settings)%s\n' "$BOLD" "$RESET" "$SHOW_PW" "$DIM" "$RESET"
 elif [[ $FIRST_INSTALL -eq 0 ]]; then
-  printf '    %sUpdated to v%s. Your clients, settings and history were kept.%s\n' "$DIM" "${APP_VERSION:-?}" "$RESET"
+  NOW_SHOWN="v${APP_VERSION:-?}${APP_COMMIT:+ ($APP_COMMIT)}"
+  PREV_SHOWN="${PREV_VERSION:+v$PREV_VERSION}${PREV_COMMIT:+ ($PREV_COMMIT)}"
+  if [[ -n "$PREV_SHOWN" && "$PREV_SHOWN" != "$NOW_SHOWN" ]]; then
+    printf '    %sUpdated from %s to %s. Your clients, settings and history were kept.%s\n' "$DIM" "$PREV_SHOWN" "$NOW_SHOWN" "$RESET"
+  else
+    printf '    %sReinstalled %s. Your clients, settings and history were kept.%s\n' "$DIM" "$NOW_SHOWN" "$RESET"
+  fi
 fi
 if [[ -n "$DOMAIN" ]]; then OPEN_TCP="80,443/tcp"; else OPEN_TCP="${UI_PORT}/tcp"; fi
 printf '\n    %sCloud firewall:%s allow %s%s/udp%s and %s%s%s in your provider'"'"'s security group.\n' \
@@ -713,4 +733,4 @@ if [[ -f /var/run/reboot-required ]]; then
   printf '    %sRestart pending:%s earlier updates (often a new kernel, which carries WireGuard) finish after a reboot.\n' "$YELLOW" "$RESET"
   printf '    %sRun "sudo reboot" at a quiet time. Devices reconnect on their own.%s\n' "$DIM" "$RESET"
 fi
-printf '    %sLogs: journalctl -u wireguard-ui -f   ·   Update: re-run this script (Settings → Updates for WireGuard)%s\n\n' "$DIM" "$RESET"
+printf '    %sLogs: journalctl -u wireguard-ui -f   ·   Update: sudo bash %s/install.sh%s\n\n' "$DIM" "$INSTALL_DIR" "$RESET"

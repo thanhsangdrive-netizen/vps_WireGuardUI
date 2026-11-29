@@ -146,7 +146,7 @@ function PasswordStep({ demo, message, onTicket, onSuccess }: { demo: boolean; m
       <p className="text-center text-[13px] text-muted-foreground">
         {demo
           ? th('Demo login: {user} / {password}', { user: <code className="font-mono">admin</code>, password: <code className="font-mono">admin</code> })
-          : th('Forgot it? Run {command} on the server.', { command: <code className="rounded bg-muted px-1 py-0.5 font-mono text-[12px]">sudo bash install.sh --reset-password</code> })}
+          : th('Forgot it? Run {command} on the server.', { command: <code className="rounded bg-muted px-1 py-0.5 font-mono text-[12px]">sudo bash /opt/wireguard-ui/install.sh --reset-password</code> })}
       </p>
     </form>
   );

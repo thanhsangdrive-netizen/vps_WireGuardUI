@@ -50,19 +50,42 @@ Taken from the demo (`npm run demo`) with sample data.
 
 Requirements: a Linux server (Ubuntu 22.04+, Debian 11+, Rocky/Alma/RHEL 9, Fedora, Arch or openSUSE) with systemd, a public IP and root access. The smallest VPS plan is usually enough; see [Choosing a server](#choosing-a-server).
 
-Copy this folder to the server and run the installer:
+Sign in to the server over SSH and run:
 
 ```bash
-scp -r WireGuardUI root@YOUR_SERVER:/root/
-ssh root@YOUR_SERVER 'bash /root/WireGuardUI/install.sh'
+curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash
 ```
 
-Or from a git checkout on the server:
+If a domain already points at the server, add it to get HTTPS with a real certificate (recommended, see [HTTPS](#https-recommended)):
 
 ```bash
-git clone https://github.com/<you>/wireguard-ui.git && cd wireguard-ui
+curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --domain vpn.example.com
+```
+
+The installer downloads the latest version from this repository, installs WireGuard and the web UI, and keeps a copy of itself at `/opt/wireguard-ui/install.sh` for updates, password resets and uninstalling. Options from [Installer options](#installer-options) go after `bash -s --`.
+
+<details>
+<summary>Read the script before running it, or install from a git clone</summary>
+
+Download the installer, read it, then run it. On its own it downloads the rest from GitHub:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh
+less install.sh
+sudo bash install.sh --domain vpn.example.com
+```
+
+Or clone the repository; the installer then uses the files of the clone:
+
+```bash
+git clone https://github.com/theweakestharrison/WireGuardUI.git
+cd WireGuardUI
 sudo bash install.sh
 ```
+
+To install from a fork, set `WGUI_TARBALL` to its archive, for example `curl -fsSL <fork>/install.sh | sudo WGUI_TARBALL=https://github.com/<user>/WireGuardUI/archive/refs/heads/main.tar.gz bash`. Add `WGUI_TARBALL_SHA256=<sha256>` to check the archive against a known checksum.
+
+</details>
 
 When it finishes it prints the address and the admin password:
 
@@ -86,13 +109,15 @@ The UI uses HTTPS with a self-signed certificate, so the browser shows a warning
 
 ### HTTPS (recommended)
 
-Point a domain at the server and pass it to the installer. Caddy is installed as a reverse proxy and gets a Let's Encrypt certificate automatically. The UI then listens on localhost only:
+Point a domain at the server (an `A` record with its IP) and pass it to the installer with `--domain`, as shown above. Caddy is installed as a reverse proxy and gets a Let's Encrypt certificate automatically. The UI then listens on localhost only.
+
+To add HTTPS to an existing install:
 
 ```bash
-sudo bash install.sh --domain vpn.example.com
+sudo bash /opt/wireguard-ui/install.sh --domain vpn.example.com
 ```
 
-You can also add HTTPS later by re-running the installer with `--domain`. Ports 80 and 443 must be free (no other web server) and reachable from the internet.
+Ports 80 and 443 must be free (no other web server) and reachable from the internet.
 
 ### Choosing a server
 
@@ -142,19 +167,21 @@ Things to check before you buy:
 | `--force` | | Replace an existing WireGuard interface or `wg0.conf` that this tool did not create, without importing it (a backup is kept) |
 | `--reset-password` | | Print a new admin password (or set the one given with `--password`) |
 
-These options only apply to the first install. After that, change everything in **Settings**.
-
-### One-line `curl | bash` install
-
-After you publish the repository, set `WGUI_TARBALL` at the top of `install.sh` (or in the environment) to your tarball URL. Then anyone can install with:
+These options only apply to the first install. After that, change everything in **Settings**. With the one-line install they go after `bash -s --`, for example:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/<you>/wireguard-ui/main/install.sh | sudo WGUI_TARBALL=https://github.com/<you>/wireguard-ui/archive/refs/heads/main.tar.gz bash
+curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --ipv6 --dns 9.9.9.9
 ```
 
 ### Update
 
-Run the installer again. It replaces the program and Node.js runtime, brings `wireguard-tools` up to date, and keeps every client, setting and traffic history.
+```bash
+sudo bash /opt/wireguard-ui/install.sh
+```
+
+It downloads the latest version from GitHub, replaces the program and Node.js runtime, brings `wireguard-tools` up to date, and keeps every client, setting and traffic history. Installs made before version 2.0.0 have no copy in `/opt/wireguard-ui` yet: run the one-line install command once instead. From a git clone, run `git pull` and then `sudo bash install.sh` in the clone.
+
+It ends with the version it updated from and to, for example `Updated from v1.0.0 to v2.0.0 (3f2a1bc)`. Versions follow [semantic versioning](https://semver.org) and [CHANGELOG.md](CHANGELOG.md) lists what changed in each. **Settings → About** shows the running version and its build: the git commit it was made from, so two installs of the same version can still be told apart.
 
 ### Keeping WireGuard up to date
 
@@ -172,17 +199,19 @@ Updating from the web works with apt (Debian/Ubuntu), dnf/yum (Fedora/RHEL famil
 ### Uninstall
 
 ```bash
-sudo bash install.sh --uninstall           # keeps data in /var/lib/wireguard-ui
-sudo bash install.sh --uninstall --purge   # deletes everything
+sudo bash /opt/wireguard-ui/install.sh --uninstall           # keeps data in /var/lib/wireguard-ui
+sudo bash /opt/wireguard-ui/install.sh --uninstall --purge   # deletes everything
 ```
 
 ---
 
 ## Docker (alternative)
 
-Edit `WG_HOST` in `docker-compose.yml`, then:
+Clone the repository and set `WG_HOST` in `docker-compose.yml` to the server's public IP or domain, then:
 
 ```bash
+git clone https://github.com/theweakestharrison/WireGuardUI.git && cd WireGuardUI
+nano docker-compose.yml            # set WG_HOST
 docker compose up -d
 docker compose logs wireguard-ui   # shows the generated admin password
 ```
@@ -196,6 +225,7 @@ The container needs `NET_ADMIN` and IP forwarding (already set in the compose fi
 On any OS with Node.js 22.13 or newer:
 
 ```bash
+git clone https://github.com/theweakestharrison/WireGuardUI.git && cd WireGuardUI
 npm run demo
 ```
 
@@ -215,6 +245,8 @@ npm run build    # type check, then write ../public
 ```
 
 Conventions (components, colours, translations) are in [web/CONVENTIONS.md](web/CONVENTIONS.md).
+
+To release a new version, raise `version` in `package.json` and `web/package.json` (patch for fixes, minor for features, major for changes people must notice) and add its entry at the top of [CHANGELOG.md](CHANGELOG.md). `npm test` checks that the two match. The build (commit and date) needs nothing: `git archive` and GitHub's download tarballs fill it into `server/build.json`, and the installer records it when it installs from a git checkout.
 
 ---
 
@@ -303,7 +335,7 @@ Networks are isolated from each other by default.
 
 ### Moving from another WireGuard setup
 
-- **On the installer:** `sudo bash install.sh --import` takes over a `wg0` that another script (for example *wireguard-install*) set up. It keeps the server key, port, subnet and all peers, so devices keep working without any change.
+- **On the installer:** `sudo bash install.sh --import` (or `curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --import`) takes over a `wg0` that another script (for example *wireguard-install*) set up. It keeps the server key, port, subnet and all peers, so devices keep working without any change.
 - **In the UI:** **Networks → Import config** pastes or uploads any server `wg0.conf` into a network.
 - **How peers appear:** imported peers show up as *Own key* clients, because their private keys live on the devices. Comments such as `### Client alice` become client names.
 
@@ -457,7 +489,7 @@ Things to know:
 
 ### Two-factor sign-in
 
-**Settings → Account & security → Turn on two-factor sign-in**, scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Aegis…) and save the 10 recovery codes. Each recovery code works once. Codes can't be replayed, and 5 wrong codes end the sign-in attempt. Lost your phone? `sudo bash install.sh --reset-password` also turns two-factor sign-in off.
+**Settings → Account & security → Turn on two-factor sign-in**, scan the QR code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, Aegis…) and save the 10 recovery codes. Each recovery code works once. Codes can't be replayed, and 5 wrong codes end the sign-in attempt. Lost your phone? `sudo bash /opt/wireguard-ui/install.sh --reset-password` also turns two-factor sign-in off.
 
 ### Single sign-on (Google, GitHub, OpenID Connect)
 
@@ -525,7 +557,7 @@ English and Vietnamese. The app follows the browser language; switch it from the
 | Connected but no internet | Networks → (a network) → Settings → Routing & firewall → *Internet interface* must match `ip route show default` (e.g. `eth0`, `ens3`) |
 | "Interface is down" banner | `journalctl -u wireguard-ui -n 50` and `systemctl status wg-quick@wg0` |
 | Can't reach the UI | Is `51821/tcp` open? With `--domain`, does the DNS point to the server and are ports 80/443 open? |
-| Forgot the password | `sudo bash install.sh --reset-password` prints a new one (or add `--password <new>`) |
+| Forgot the password | `sudo bash /opt/wireguard-ui/install.sh --reset-password` prints a new one (or add `--password <new>`) |
 
 ## Project layout
 
@@ -551,6 +583,7 @@ server/               Node.js backend (no dependencies)
   connect.js          one-line setup commands for Windows, macOS and Linux
   store.js, db.js     SQLite (node:sqlite) schema and queries
   routes.js, app.js   HTTP API and static files
+  version.js          version (package.json) and build (git commit, from build.json or git)
   routes-monitor.js   monitoring API and CSV export
   qr.js               QR code generator
   demo.js             simulated WireGuard + demo data

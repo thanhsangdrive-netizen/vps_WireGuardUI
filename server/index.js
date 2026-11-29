@@ -36,7 +36,7 @@ async function ensureAdmin(store) {
 }
 
 async function main() {
-  log.info(`WireGuard UI v${config.version} starting${config.mock ? ' in MOCK mode (no system changes)' : ''}`);
+  log.info(`WireGuard UI v${config.version}${config.build.commit ? ` (${config.build.commit})` : ''} starting${config.mock ? ' in MOCK mode (no system changes)' : ''}`);
   const db = openDb(config.dataDir);
   const store = createStore(db);
   await ensureAdmin(store);

@@ -202,7 +202,7 @@ export function UpdatesSection({ autoCheck }: { autoCheck: boolean }) {
             [t('Package'), <span key="p" className="flex flex-wrap items-baseline gap-x-2"><span className="font-mono text-[13px]">{v.package || t('Unknown')}</span>{pm && <span className="text-xs text-muted-foreground">{t('via {pm}', { pm })}</span>}</span>],
             [t('Linux kernel'), <span key="k" className="font-mono text-[13px]">{v.kernel}</span>],
             [t('WireGuard module'), tServer(v.module)],
-            ['WireGuard UI', `v${v.app}`],
+            ['WireGuard UI', <span key="a" className="flex flex-wrap items-baseline gap-x-2"><span className="font-mono text-[13px]">v{v.app}</span>{v.appCommit && <span className="text-xs text-muted-foreground">{t('build {commit}', { commit: v.appCommit })}</span>}</span>],
             ['Node.js', v.node],
           ]}
         />
@@ -216,7 +216,7 @@ export function UpdatesSection({ autoCheck }: { autoCheck: boolean }) {
               ? th('{module}: the part that carries the traffic. It ships with the Linux kernel (5.6 and newer), so it is updated with the system of the host and takes effect after a restart.', { module: strong(t('Kernel module')) })
               : th('{module}: the part that carries the traffic. It ships with the Linux kernel (5.6 and newer), so it is updated with the system ({cmd}) and takes effect after a restart.', { module: strong(t('Kernel module')), cmd: <Code>{PM_SYSTEM_CMD[pm] || t('your package manager')}</Code> })}
           </li>
-          <li className="text-pretty">{th('{app}: re-run the installer, {cmd}. It keeps your data and settings, and updates wireguard-tools too.', { app: strong('WireGuard UI'), cmd: <Code>sudo bash install.sh</Code> })}</li>
+          <li className="text-pretty">{th('{app}: re-run the installer, {cmd}. It keeps your data and settings, and updates wireguard-tools too.', { app: strong('WireGuard UI'), cmd: <Code>sudo bash /opt/wireguard-ui/install.sh</Code> })}</li>
         </ul>
       </SettingsCard>
     </>

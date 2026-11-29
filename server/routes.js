@@ -402,6 +402,7 @@ function registerRoutes(router, { config, store, vpn, collector, updater = null,
     const online = clients.filter(isOnline).length;
     return {
       version: config.version,
+      build: config.build,
       mock: config.mock,
       demo: config.demo,
       interfaces: vpn.status().map((i) => ({

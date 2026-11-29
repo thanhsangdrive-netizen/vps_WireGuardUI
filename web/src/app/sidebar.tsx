@@ -138,7 +138,7 @@ function ServerPill() {
           <a href="#/networks">
             <StatusDot online={allUp} tone={allUp ? undefined : 'danger'} />
             <span className="flex-1 truncate">{label}{s.mock ? ` · ${t('demo')}` : ''}</span>
-            <span className="text-[11px] tabular-nums opacity-70 group-data-[collapsible=icon]:hidden">v{s.version}</span>
+            <span className="text-[11px] tabular-nums opacity-70 group-data-[collapsible=icon]:hidden" title={s.build?.commit ? t('build {commit}', { commit: s.build.commit }) : undefined}>v{s.version}</span>
           </a>
         </SidebarMenuButton>
       </SidebarMenuItem>
