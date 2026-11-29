@@ -4,6 +4,8 @@
 
 Máy chủ VPN WireGuard tự host: cài bằng một lệnh, quản lý ngay trên trình duyệt. Thêm thiết bị bằng mã QR, bật hoặc tắt từng thiết bị, đặt giới hạn dữ liệu và hạn dùng, xem ai đang kết nối và dùng bao nhiêu dữ liệu.
 
+![Trang Tổng quan: số thiết bị trực tuyến, tốc độ trực tiếp, lưu lượng hôm nay và tình trạng máy chủ](docs/screenshots/vi/dashboard.webp)
+
 - **Cài bằng một lệnh** trên máy chủ Linux mới: WireGuard, tường lửa/NAT, giao diện web và chứng chỉ HTTPS (tùy chọn).
 - **Quản lý client đơn giản**: tạo client rồi quét mã QR trên điện thoại. Có thể tải file `.conf`, tải mã QR dạng PNG, hoặc gửi một link chia sẻ riêng có hạn dùng (có thể chỉ dùng được 1 lần).
 - **Một lệnh cho máy tính**: copy một dòng lệnh cho Windows, macOS hoặc Linux. Lệnh tự cài ứng dụng WireGuard chính thức, thêm cấu hình và kết nối, không cần tải file nào.
@@ -18,6 +20,29 @@ Máy chủ VPN WireGuard tự host: cài bằng một lệnh, quản lý ngay tr
 - **Cổng ra internet qua máy chủ khác**: các thiết bị bạn chọn ra internet từ một máy chủ thứ hai của bạn (nước khác, IP khác), mọi thứ còn lại giữ nguyên.
 - **Đầy đủ tùy chọn WireGuard**: nhiều interface (`wg0`, `wg1`, …), mạng site-to-site phía sau client, client tự giữ khóa riêng, MTU và khóa chia sẻ trước (PSK) cho từng client, endpoint và keepalive phía máy chủ, PreUp/PreDown, Table, FwMark, đổi khóa máy chủ và nhập `wg0.conf` có sẵn.
 - **Nhỏ gọn, không phụ thuộc**: một tiến trình Node.js, lưu bằng SQLite, không có gói npm nào và không cần bước build.
+
+## Hình ảnh
+
+Ảnh chụp từ bản demo (`npm run demo`), dữ liệu là mẫu.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/vi/clients.webp" alt="Danh sách client"><br><b>Danh sách client.</b> Trạng thái, nhóm, địa chỉ, mức dùng. Nhãn cho biết thiết bị nào là site, hết hạn, bị giới hạn hay đi internet qua cổng ra.</td>
+<td width="50%"><img src="docs/screenshots/vi/client.webp" alt="Trang một client"><br><b>Trang một client.</b> Tốc độ hiện tại, tổng dữ liệu, biểu đồ sử dụng, các lần kết nối gần nhất và chi tiết cấu hình.</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/vi/map.webp" alt="Sơ đồ mạng"><br><b>Sơ đồ mạng.</b> Internet → máy chủ → các mạng → thiết bị → mạng LAN phía sau, cập nhật trực tiếp, đường nét đứt là đang có lưu lượng.</td>
+<td><img src="docs/screenshots/vi/analytics.webp" alt="Thống kê"><br><b>Thống kê.</b> Lưu lượng theo thời gian, theo nhóm, và biểu đồ nhiệt cho biết giờ nào trong tuần dùng nhiều nhất.</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/vi/monitor.webp" alt="Giám sát"><br><b>Giám sát.</b> Các trang web thiết bị truy cập, địa chỉ chúng kết nối tới, từng phiên kết nối và nhật ký thao tác.</td>
+<td><img src="docs/screenshots/vi/dashboard-dark.webp" alt="Giao diện tối"><br><b>Giao diện tối.</b> Theo cài đặt của máy, hoặc chọn Sáng / Tối trong menu tài khoản.</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/vi/palette.webp" alt="Bảng lệnh"><br><b>Bảng lệnh</b> (<code>Ctrl K</code>). Đi tới bất kỳ trang, client hoặc thao tác nào bằng bàn phím.</td>
+<td align="center"><img src="docs/screenshots/vi/mobile.webp" alt="Tổng quan trên điện thoại" width="45%"> <img src="docs/screenshots/vi/mobile-map.webp" alt="Sơ đồ mạng trên điện thoại" width="45%"><br><b>Trên điện thoại.</b> Thanh điều hướng ở dưới, sơ đồ mạng chuyển thành dạng cây.</td>
+</tr>
+</table>
 
 ---
 
@@ -190,6 +215,8 @@ Làm bằng tay:
 2. Trên điện thoại, cài ứng dụng WireGuard rồi chạm **+ → Scan from QR code** (quét mã QR). Trên máy tính, tải file `.conf` rồi nhập vào ứng dụng (hoặc dùng [lệnh một dòng](#kết-nối-máy-tính-bằng-một-lệnh)).
 3. Client chuyển sang **Trực tuyến** trong vài giây. Trang tổng quan và trang client hiện tốc độ trực tiếp, lượng dùng và lịch sử kết nối.
 
+![Hộp thoại Kết nối, tab Điện thoại: mã QR để quét bằng ứng dụng WireGuard](docs/screenshots/vi/connect-phone.webp)
+
 Những gì làm được với một client:
 
 | Thao tác | Kết quả |
@@ -239,6 +266,8 @@ Một máy chủ thứ hai của bạn có thể làm **cổng ra internet** cho
 
 1. Thêm một client cho máy chủ kia (ví dụ "US server"). Ở **Sửa → Cổng ra internet**, bật **Cho các thiết bị khác đi internet qua máy này** rồi chọn ai đi qua nó: **Mọi thiết bị trong mạng này**, hoặc **Các nhóm và thiết bị được chọn**.
 2. Mở **Kết nối → Linux** của client đó và chạy lệnh trên máy chủ kia. Cấu hình của nó bật IP forwarding và NAT ở đó (PostUp/PostDown), chỉ gửi các mạng VPN ngược lại qua tunnel, giữ nguyên DNS của máy chủ đó và luôn giữ kết nối (keepalive 25).
+
+![Sửa client → Cổng ra internet: bật cổng ra, chọn nhóm Staff đi qua nó, và chọn điều xảy ra khi cổng ra mất kết nối](docs/screenshots/vi/exit.webp)
 
 Nhãn **Cổng ra** đánh dấu nó trong danh sách client, **Qua …** đánh dấu các thiết bị đang dùng nó, và trang client cho biết cổng ra có đang hoạt động không.
 
@@ -330,6 +359,8 @@ Hộp thoại **Kết nối** của client có một tab cho mỗi loại thiế
 - **macOS**: dán vào Terminal (không cần sudo, lệnh sẽ hỏi mật khẩu máy Mac khi cần). Nếu đã cài ứng dụng WireGuard, cấu hình mở trong ứng dụng (bấm Allow, rồi Activate). Nếu chưa, lệnh cài `wireguard-tools` bằng Homebrew, kết nối bằng `wg-quick` và thêm một LaunchDaemon để tunnel tự bật lại sau khi khởi động máy. Nếu không có cả hai, lệnh mở WireGuard trên App Store và thêm cấu hình ngay khi ứng dụng được cài.
 - **Linux**: dán vào terminal (lệnh chạy với sudo). Lệnh cài `wireguard-tools` bằng trình quản lý gói của hệ thống, lưu `/etc/wireguard/<name>.conf` và bật `wg-quick@<name>`.
 
+![Hộp thoại Kết nối, tab Windows: hai bước và lệnh một dòng có nút sao chép](docs/screenshots/vi/connect-windows.webp)
+
 **Tắt và bật lại.** Bên dưới lệnh, mục **Cách tắt hoặc bật lại VPN** có hai lệnh cho máy đó, mỗi lệnh có nút copy (script cũng in ra hai lệnh này khi chạy xong). Đã tắt thì VPN vẫn tắt sau khi khởi động lại máy. Bật lại thì nó lại tự chạy mỗi khi khởi động. Vô hiệu hóa thiết bị trên trang quản trị không tắt VPN trên máy: những gì máy gửi qua VPN chỉ đơn giản là ngừng hoạt động.
 
 | Hệ điều hành | Tắt | Bật lại |
@@ -402,6 +433,8 @@ Cần biết:
 | `203.0.113.7`, `10.0.0.0/8`, `[2001:db8::1]:443/tcp` | một địa chỉ hoặc một mạng, có thể kèm một cổng |
 | `any:25/tcp` | một cổng ở mọi nơi |
 
+![Giám sát → Chặn truy cập: danh sách quy tắc chặn và cho phép, áp dụng cho ai và đã chặn bao nhiêu lượt](docs/screenshots/vi/blocking.webp)
+
 Mỗi quy tắc áp dụng cho **tất cả thiết bị**, một **nhóm** hoặc **một client**, và là **chặn** hoặc **cho phép**. Cho phép là ngoại lệ: chặn `youtube.com` cho tất cả nhưng cho phép nhóm Marketing. Phạm vi hẹp nhất có quy tắc khớp sẽ quyết định (client, rồi nhóm của nó, rồi tất cả). Trong cùng một phạm vi, mục cụ thể hơn thắng (`mail.google.com` thắng `google.com`).
 
 Cách hoạt động:
@@ -430,9 +463,13 @@ Cần biết:
 
 ### Link chia sẻ và mã QR
 
+<img src="docs/screenshots/vi/share.webp" alt="Trang chia sẻ mở trên điện thoại: các bước cài, nút tải cấu hình và mã QR" width="300" align="right">
+
 - **Trang chia sẻ** có các tab giống hộp thoại Kết nối: **Điện thoại / File** (mã QR, tải xuống, copy, ảnh QR) và **Windows**, **macOS**, **Linux** với lệnh một dòng. Trên máy tính, trang mở sẵn tab đúng hệ điều hành và tạo lệnh ngay, nên người nhận link chỉ cần dán một lần là kết nối được. Một link chia sẻ tạo được tối đa 20 lệnh, và mỗi lệnh hết hạn không muộn hơn chính link đó.
 - **Link dùng 1 lần** chỉ chạy trên trình duyệt đầu tiên mở nó, trong 15 phút, rồi ngừng hoạt động. Bản xem trước link trong ứng dụng chat không làm mất lượt dùng.
 - **Lưu mã QR dạng PNG** trong hộp thoại Kết nối và trên trang chia sẻ tải mã QR về thành ảnh.
+
+<br clear="right">
 
 ### Ngôn ngữ
 

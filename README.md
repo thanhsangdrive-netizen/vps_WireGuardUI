@@ -4,6 +4,8 @@
 
 A self-hosted WireGuard VPN server you install with one command and manage from your browser: add devices with a QR code, switch them on or off, set data limits and expiry dates, and see who is connected and how much traffic they use.
 
+![The dashboard: devices online, live throughput, today's traffic and server health](docs/screenshots/en/dashboard.webp)
+
 - **One-command install** on a fresh Linux server: WireGuard, firewall/NAT, a web UI and an optional HTTPS certificate.
 - **Simple client management**: create a client and scan the QR code on the phone. You can also download a `.conf` file or the QR code as a PNG, or send a private share link that expires (optionally one-time).
 - **One command for computers**: copy a one-line command for Windows, macOS or Linux. It installs the official WireGuard client, adds the profile and connects, with no files to download.
@@ -18,6 +20,29 @@ A self-hosted WireGuard VPN server you install with one command and manage from 
 - **Internet exit through another server**: chosen devices go out to the internet from a second server you own (another country, another IP), while everything else stays as it is.
 - **Full WireGuard options**: several interfaces (`wg0`, `wg1`, …), site-to-site networks behind a client, clients that keep their own private key, per-client MTU and preshared key, server-side endpoint/keepalive, PreUp/PreDown, Table, FwMark, server key rotation, and importing an existing `wg0.conf`.
 - **Small and dependency-free**: one Node.js process, SQLite storage, no npm packages and no build step.
+
+## Screenshots
+
+Taken from the demo (`npm run demo`) with sample data.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/en/clients.webp" alt="Client list"><br><b>Client list.</b> Status, group, address and usage. Badges show which devices are sites, expiring, limited or going out through an internet exit.</td>
+<td width="50%"><img src="docs/screenshots/en/client.webp" alt="One client's page"><br><b>One client's page.</b> Current speed, total data, a usage chart, recent connections and its settings.</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/en/map.webp" alt="Network map"><br><b>Network map.</b> Internet → server → networks → devices → LANs behind them, live. A dashed line means traffic is flowing.</td>
+<td><img src="docs/screenshots/en/analytics.webp" alt="Analytics"><br><b>Analytics.</b> Traffic over time, usage per group, and a heatmap of the busiest hours of the week.</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/en/monitor.webp" alt="Monitoring"><br><b>Monitoring.</b> The websites devices look up, the addresses they reach, every connection and the audit log.</td>
+<td><img src="docs/screenshots/en/dashboard-dark.webp" alt="Dark mode"><br><b>Dark mode.</b> Follows the system, or pick Light / Dark in the account menu.</td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/en/palette.webp" alt="Command palette"><br><b>Command palette</b> (<code>Ctrl K</code>). Jump to any page, client or action from the keyboard.</td>
+<td align="center"><img src="docs/screenshots/en/mobile.webp" alt="Dashboard on a phone" width="45%"> <img src="docs/screenshots/en/mobile-map.webp" alt="Network map on a phone" width="45%"><br><b>On a phone.</b> Navigation moves to the bottom, and the network map becomes a tree.</td>
+</tr>
+</table>
 
 ---
 
@@ -190,6 +215,8 @@ By hand:
 2. On the device, install the WireGuard app and tap **+ → Scan from QR code**. On a computer, download the `.conf` file and import it.
 3. The client shows **Online** within seconds. The dashboard and client page show live speed, usage and connection history.
 
+![The Connect dialog, Phone tab: a QR code to scan with the WireGuard app](docs/screenshots/en/connect-phone.webp)
+
 Things you can do with a client:
 
 | Action | What happens |
@@ -239,6 +266,8 @@ A second server you own can be the **internet exit** of a network: the devices y
 
 1. Add a client for the other server (e.g. "US server"). Under **Edit → Internet exit**, turn on **Other devices go out to the internet through this one** and choose who goes through it: **Every device on this network**, or **Chosen groups and devices**.
 2. Open **Connect → Linux** for it and run the command on that server. Its config turns on IP forwarding and NAT there (PostUp/PostDown), sends only the VPN networks back through the tunnel, keeps the server's own DNS and stays connected (keepalive 25).
+
+![Edit client → Internet exit: turn it on, send the Staff group through it, and choose what happens when it goes offline](docs/screenshots/en/exit.webp)
 
 The badge **Exit** marks it in the client list, **Via …** marks the devices that use it, and the client page shows whether it works.
 
@@ -323,6 +352,8 @@ A client's **Connect** dialog has a tab per device: **Phone** (QR code), **Windo
 - **macOS**: paste it into Terminal (no sudo; it asks for the Mac password when needed). If the WireGuard app is installed, the profile opens in it (click Allow, then Activate). Otherwise it installs `wireguard-tools` with Homebrew, connects with `wg-quick` and adds a LaunchDaemon so the tunnel comes back after a restart. With neither, it opens WireGuard in the App Store and adds the profile as soon as the app is installed.
 - **Linux**: paste it into a terminal (it runs with sudo). It installs `wireguard-tools` with the system's package manager, saves `/etc/wireguard/<name>.conf` and enables `wg-quick@<name>`.
 
+![The Connect dialog, Windows tab: two steps and the one-line command with a copy button](docs/screenshots/en/connect-windows.webp)
+
 **Turning it off and on again.** Under the command, **How to turn the VPN off or on later** gives two commands for that computer, each with a copy button (the script prints them too when it finishes). Turned off, the VPN stays off after a restart; turned on again, it starts by itself again. Disabling the device in the panel does not turn the VPN off on the computer: whatever it sends through the VPN just stops working.
 
 | System | Turn off | Turn on again |
@@ -395,6 +426,8 @@ Things to know:
 | `203.0.113.7`, `10.0.0.0/8`, `[2001:db8::1]:443/tcp` | an address or network, optionally one port |
 | `any:25/tcp` | a port anywhere |
 
+![Monitoring → Blocking: block and allow rules, who they apply to and how many lookups they blocked](docs/screenshots/en/blocking.webp)
+
 Each rule applies to **everyone**, a **group** or **one client**, and either **blocks** or **allows**. Allow is an exception: block `youtube.com` for everyone and allow it for the Marketing group. The narrowest scope with a matching rule decides (client, then its group, then everyone); within one scope the most specific entry wins (`mail.google.com` over `google.com`).
 
 How it works:
@@ -423,9 +456,13 @@ Things to know:
 
 ### Share links and QR codes
 
+<img src="docs/screenshots/en/share.webp" alt="The share page on a phone: setup steps, config download and QR code" width="300" align="right">
+
 - **The share page** has the same tabs as the Connect dialog: **Phone or file** (QR code, download, copy, QR image) and **Windows**, **macOS**, **Linux** with the one-line command. On a computer it opens on that system's tab and creates the command right away, so whoever gets the link can connect with one paste. A share link can make at most 20 commands, and each one expires no later than the link itself.
 - **One-time links** work in the first browser that opens them, for 15 minutes, and then stop. Link previews in chat apps don't use them up.
 - **Save QR as PNG** in the Connect dialog and on the share page downloads the QR code as an image.
+
+<br clear="right">
 
 ### Language
 
