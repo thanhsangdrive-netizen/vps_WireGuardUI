@@ -44,7 +44,7 @@ function validateProfile(b) {
     bridgeName: String(b.bridgeName || '').trim(),
     networkName: String(b.networkName || '').trim(),
     table: Number(b.table),
-    priority: Number(b.priority || (10000 + (Number(b.table) % 20000))),
+    priority: Number(b.priority || (10000 + ((Number(b.table) % 8000) * 2))),
   };
   if (!v.name || v.name.length > 64) throw new HttpError(400, 'Profile name is required (max 64 characters)', { field: 'name' });
   if (!/^[a-zA-Z0-9_.-]{1,15}$/.test(v.interfaceName)) throw new HttpError(400, 'Select a valid WireGuard interface', { field: 'interfaceName' });
