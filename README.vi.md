@@ -25,7 +25,7 @@
 </p>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh | sudo bash
 ```
 
 ![Tổng quan: thiết bị trực tuyến, tốc độ trực tiếp, lưu lượng hôm nay và tình trạng máy chủ](docs/screenshots/vi/dashboard.webp)
@@ -158,13 +158,13 @@ Yêu cầu: một máy chủ Linux (Ubuntu 22.04+, Debian 11+, Rocky/Alma/RHEL 9
 SSH vào máy chủ rồi chạy:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh | sudo bash
 ```
 
 Nếu đã có tên miền trỏ về máy chủ, thêm nó vào để có HTTPS với chứng chỉ thật (nên dùng, xem [HTTPS](#https-nên-dùng)):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --domain vpn.example.com
+curl -fsSL https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh | sudo bash -s -- --domain vpn.example.com
 ```
 
 Trình cài đặt tải bản mới nhất từ repository này, cài WireGuard và giao diện web, rồi giữ một bản sao của chính nó ở `/opt/wireguard-ui/install.sh` để sau này cập nhật, đặt lại mật khẩu hoặc gỡ cài đặt. Các tùy chọn trong [Tùy chọn của trình cài đặt](#tùy-chọn-của-trình-cài-đặt) đặt sau `bash -s --`.
@@ -175,7 +175,7 @@ Trình cài đặt tải bản mới nhất từ repository này, cài WireGuard
 Tải trình cài đặt về, đọc, rồi chạy. Chạy riêng như vậy, nó tự tải phần còn lại từ GitHub:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh
 less install.sh
 sudo bash install.sh --domain vpn.example.com
 ```
@@ -183,8 +183,8 @@ sudo bash install.sh --domain vpn.example.com
 Hoặc clone repository, khi đó trình cài đặt dùng file trong bản clone:
 
 ```bash
-git clone https://github.com/theweakestharrison/WireGuardUI.git
-cd WireGuardUI
+git clone https://github.com/thanhsangdrive-netizen/vps_WireGuardUI.git
+cd vps_WireGuardUI
 sudo bash install.sh
 ```
 
@@ -275,7 +275,7 @@ Cần kiểm tra trước khi mua:
 Các tùy chọn này chỉ áp dụng cho lần cài đầu tiên. Sau đó mọi thứ đổi trong **Cài đặt**. Với lệnh cài một dòng, đặt chúng sau `bash -s --`, ví dụ:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --ipv6 --dns 9.9.9.9
+curl -fsSL https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh | sudo bash -s -- --ipv6 --dns 9.9.9.9
 ```
 
 ### Cập nhật
@@ -315,7 +315,7 @@ sudo bash /opt/wireguard-ui/install.sh --uninstall --purge   # xóa toàn bộ
 Clone repository và đặt `WG_HOST` trong `docker-compose.yml` bằng IP công khai hoặc tên miền của máy chủ, rồi:
 
 ```bash
-git clone https://github.com/theweakestharrison/WireGuardUI.git && cd WireGuardUI
+git clone https://github.com/thanhsangdrive-netizen/vps_WireGuardUI.git && cd vps_WireGuardUI
 nano docker-compose.yml            # đặt WG_HOST
 docker compose up -d
 docker compose logs wireguard-ui   # hiện mật khẩu quản trị được tạo
@@ -330,7 +330,7 @@ Container cần `NET_ADMIN` và IP forwarding (đã đặt sẵn trong file comp
 Trên bất kỳ hệ điều hành nào có Node.js 22.13 trở lên:
 
 ```bash
-git clone https://github.com/theweakestharrison/WireGuardUI.git && cd WireGuardUI
+git clone https://github.com/thanhsangdrive-netizen/vps_WireGuardUI.git && cd vps_WireGuardUI
 npm run demo
 ```
 
@@ -447,7 +447,7 @@ Mặc định các mạng tách biệt với nhau.
 
 ### Chuyển từ hệ thống WireGuard khác
 
-- **Bằng trình cài đặt:** `sudo bash install.sh --import` (hoặc `curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --import`) tiếp quản một `wg0` do script khác (ví dụ *wireguard-install*) dựng lên. Nó giữ nguyên khóa máy chủ, cổng, subnet và mọi peer, nên các thiết bị vẫn chạy mà không phải đổi gì.
+- **Bằng trình cài đặt:** `sudo bash install.sh --import` (hoặc `curl -fsSL https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh | sudo bash -s -- --import`) tiếp quản một `wg0` do script khác (ví dụ *wireguard-install*) dựng lên. Nó giữ nguyên khóa máy chủ, cổng, subnet và mọi peer, nên các thiết bị vẫn chạy mà không phải đổi gì.
 - **Trên giao diện:** **Mạng → Nhập cấu hình** dán hoặc tải lên bất kỳ `wg0.conf` máy chủ nào vào một mạng.
 - **Peer hiện ra thế nào:** peer được nhập hiện là client *Khóa trên thiết bị*, vì khóa riêng của chúng nằm trên thiết bị. Các comment như `### Client alice` trở thành tên client.
 
