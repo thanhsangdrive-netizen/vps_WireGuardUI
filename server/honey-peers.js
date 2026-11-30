@@ -83,7 +83,9 @@ function createHoneyPeers({ config }) {
     const rows = listPeersDump(dump);
     const pub = await run('wg', ['show', name, 'public-key']);
     const port = Number(await run('wg', ['show', name, 'listen-port']));
-    const host = String(process.env.WGUI_PUBLIC_HOST || process.env.WG_HOST || '').trim();
+    const rawHost = String(process.env.WGUI_PUBLIC_HOST || process.env.WG_HOST || '').trim().replace(/^\\[|\\]$/g, '');
+    if (rawHost && (rawHost.length > 253 || !/^[a-zA-Z0-9.:-]+$/.test(rawHost))) throw new HttpError(503, 'WGUI_PUBLIC_HOST/WG_HOST must be a public IP address or hostname');
+    const host = rawHost.includes(':') ? '[' + rawHost + ']' : rawHost;
     return { name, confPath, conf, addr, rows, publicKey: pub, port, host };
   }
   function clientConfig(s, peer) {
