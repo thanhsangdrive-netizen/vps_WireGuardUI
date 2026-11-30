@@ -1,6 +1,6 @@
 FROM node:22-alpine
 
-RUN apk add --no-cache wireguard-tools bash iptables ip6tables iproute2 \
+RUN apk add --no-cache wireguard-tools bash iptables ip6tables iproute2 docker-cli \
  && mkdir -p /var/lib/wireguard-ui /etc/wireguard
 
 WORKDIR /app
