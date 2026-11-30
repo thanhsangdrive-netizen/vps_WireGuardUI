@@ -34,6 +34,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { openClientForm } from './client-form';
 import { openConnect } from './connect-dialog';
+import HoneyTunnelClientsPage from './honey-tunnel-clients-page';
 import {
   ClientAvatar, ClientMenuItems, ClientsNav, clientsChanged, ip, toggleClient, useGroups, useInterfaces, type GroupsData, type Iface,
 } from './shared';
@@ -67,7 +68,13 @@ function saveSort(sort: string) {
   try { localStorage.setItem(SORT_KEY, JSON.stringify({ sort })); } catch { /* ignore */ }
 }
 
-export default function ClientsPage({ query }: PageProps) {
+export default function ClientsPage(props: PageProps) {
+  const honeyIface = String(props.query.honey || '');
+  if (/^wg-honey-[a-z0-9][a-z0-9-]{0,4}$/.test(honeyIface)) return <HoneyTunnelClientsPage iface={honeyIface} />;
+  return <ManagedClientsPage {...props} />;
+}
+
+function ManagedClientsPage({ query }: PageProps) {
   const clientsQ = useApiQuery<Client[]>('/api/clients', { refetchInterval: () => (document.hidden ? false : 5000) });
   const groupsQ = useGroups();
   const ifsQ = useInterfaces();
