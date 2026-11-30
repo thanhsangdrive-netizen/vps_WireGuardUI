@@ -1,0 +1,18 @@
+[Unit]
+Description=Fast Telegram command listener for WireGuard and Honeygain
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+User=root
+StateDirectory=wg-honey-telegram
+EnvironmentFile=/etc/wg-honey-telegram.env
+ExecStart=/usr/local/sbin/wg-telegram-command-bot
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

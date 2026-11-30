@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+import json
+import os
+import re
+import subprocess
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from datetime import datetime, timezone
+
+STATE_FILE = Path('/var/lib/wg-honey-telegram/wg-peer-state.json')
+OFFSET_FILE = Path('/var/lib/wg-honey-telegram/command-bot-offset.json')
+TOKEN_NAMES = ('TELEGRAM_BOT_TOKEN', 'BOT_TOKEN', 'TG_BOT_TOKEN', 'TELEGRAM_TOKEN', 'TOKEN')
+CHAT_NAMES = ('TELEGRAM_CHAT_ID', 'CHAT_ID', 'TG_CHAT_ID', 'TELEGRAM_CHATID', 'CHATID')
+POLL_TIMEOUT = 30
+
+
+def env_first(names):
+    for name in names:
+        value = os.getenv(name, '').strip()
+        if value:
+            return value
+    return ''
+
+TOKEN = env_first(TOKEN_NAMES)
+CHAT_ID = env_first(CHAT_NAMES)
+
+
+def api(method, data=None, timeout=40):
+    if not TOKEN:
+        raise RuntimeError('Thiếu Telegram bot token trong EnvironmentFile')
+    url = f'https://api.telegram.org/bot{TOKEN}/{method}'
+    body = urllib.parse.urlencode(data or {}).encode()
+    request = urllib.request.Request(url, data=body, method='POST')
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        result = json.loads(response.read().decode('utf-8'))
+    if not result.get('ok'):
+        raise RuntimeError(f'Telegram API {method} trả về lỗi')
+    return result.get('result')
+
+
+def send(text):
+    text = str(text)
+    chunks = []
+    while len(text) > 3500:
+        cut = text.rfind('\n', 0, 3500)
+        if cut <= 0:
+            cut = 3500
+        chunks.append(text[:cut])
+        text = text[cut:].lstrip()
+    if text:
+        chunks.append(text)
+    for chunk in chunks:
+        api('sendMessage', {
+            'chat_id': CHAT_ID,
+            'text': chunk,
+            'disable_web_page_preview': 'true'
+        }, timeout=20)
+
+
+def run(args, timeout=15, check=True):
+    p = subprocess.run(args, text=True, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, timeout=timeout)
+    if check and p.returncode != 0:
+        raise RuntimeError((p.stderr or p.stdout or 'Lệnh thất bại').strip()[:500])
+    return p.stdout.strip(), p.returncode, p.stderr.strip()
+
+
+def load_json(path, default):
+    try:
+        return json.loads(path.read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return default
+
+
+def save_offset(offset):
+    tmp = OFFSET_FILE.with_suffix('.tmp')
+    tmp.write_text(json.dumps({'offset': int(offset)}) + '\n', encoding='utf-8')
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, OFFSET_FILE)
+
+
+def get_state():
+    return load_json(STATE_FILE, {})
+
+
+def short_key(key):
+    return key if len(key) <= 22 else key[:10] + '...' + key[-8:]
+
+
+def age_text(age):
+    if age is None:
+        return 'chưa từng handshake'
+    age = max(0, int(age))
+    if age < 60:
+        return f'{age}s'
+    if age < 3600:
+        return f'{age // 60} phút'
+    return f'{age // 3600} giờ {(age % 3600) // 60} phút'
+
+
+def get_status(state, peers_only=False):
+    lines = ['🔐 WIREGUARD PEERS' if peers_only else '📊 VPS / WIREGUARD STATUS']
+    interfaces = state.get('interfaces', {})
+    handshakes = state.get('handshakes', {})
+    details = state.get('handshake_details', {})
+    for iface in sorted(interfaces):
+        lines.append(f'\n{iface}: {len(interfaces[iface])} peer')
+        for key, ips in sorted(interfaces[iface].items()):
+            healthy = handshakes.get(iface, {}).get(key, False)
+            age = details.get(iface, {}).get(key, {}).get('age')
+            lines.append(f'  {"🟢" if healthy else "🔴"} {short_key(key)} | {ips} | handshake: {age_text(age)}')
+    if not peers_only:
+        lines.append('\n🐳 HONEYGAIN CONTAINERS')
+        for name, item in sorted(state.get('containers', {}).items()):
+            lines.append(f'{"🟢" if item.get("running") else "🔴"} {name}: {item.get("status", "unknown")} | {", ".join(item.get("networks", []))}')
+        if not state.get('containers'):
+            lines.append('Chưa có dữ liệu container; monitor định kỳ chưa cập nhật.')
+    if not interfaces:
+        lines.append('Chưa có dữ liệu WireGuard; monitor định kỳ chưa cập nhật.')
+    return '\n'.join(lines)
+
+
+def get_ips(state):
+    networks = state.get('networks', {})
+    if not networks:
+        return 'Chưa có kết quả kiểm tra IP. Monitor kiểm tra mạng theo chu kỳ 5 phút.'
+    lines = ['🌐 PUBLIC IP THEO DOCKER NETWORK']
+    for name, item in sorted(networks.items()):
+        status = '🟢 OK' if item.get('ok') else '🔴 lỗi'
+        lines.append(f'{name}: {item.get("ip") or "chưa xác định"} | {status}')
+    return '\n'.join(lines)
+
+
+def discover_containers():
+    out, _, _ = run(['docker', 'ps', '-a', '--format', '{{.Names}}\t{{.Image}}\t{{.Status}}'])
+    found = {}
+    for line in out.splitlines():
+        parts = line.split('\t', 2)
+        if len(parts) != 3:
+            continue
+        name, image, status = parts
+        if 'honeygain' in image.lower() or name.lower().startswith('honeygain'):
+            found[name] = {'image': image, 'status': status}
+    return found
+
+
+def help_text():
+    return ('🤖 WG/Honeygain Monitor — phản hồi lệnh gần như tức thì\n'
+            '/status - trạng thái WireGuard và container\n'
+            '/peers - danh sách peer và handshake\n'
+            '/ips - public IP theo từng honey network\n'
+            '/containers - danh sách Honeygain container\n'
+            '/logs <container> [số dòng] - xem log\n'
+            '/restart <container> - restart container Honeygain\n'
+            '/help - trợ giúp')
+
+
+def handle_command(raw):
+    parts = raw.strip().split()
+    if not parts:
+        return None
+    command = parts[0].split('@')[0].lower()
+    args = parts[1:]
+    state = get_state()
+    if command in ('/help', '/start', '/menu'):
+        return help_text()
+    if command == '/status':
+        return get_status(state)
+    if command == '/peers':
+        return get_status(state, peers_only=True)
+    if command == '/ips':
+        return get_ips(state)
+    if command == '/containers':
+        containers = discover_containers()
+        if not containers:
+            return 'Không tìm thấy Honeygain container.'
+        lines = ['🐳 HONEYGAIN CONTAINERS']
+        for name, item in sorted(containers.items()):
+            lines.append(f'{name}\n{item["status"]}\nImage: {item["image"]}')
+        return '\n\n'.join(lines)
+    if command == '/logs':
+        containers = discover_containers()
+        if not args or args[0] not in containers:
+            return 'Cú pháp: /logs honeygain-r1 30\nChỉ chấp nhận tên container Honeygain đã phát hiện.'
+        tail = 30
+        if len(args) > 1:
+            try:
+                tail = max(1, min(100, int(args[1])))
+            except ValueError:
+                return 'Số dòng phải là số nguyên từ 1 đến 100.'
+        out, rc, err = run(['docker', 'logs', '--tail', str(tail), args[0]], timeout=15, check=False)
+        logs = (out + '\n' + err).strip()[-3000:]
+        return f'📜 LOG {args[0]} (tối đa {tail} dòng)\n{logs or "(không có log)"}'
+    if command == '/restart':
+        containers = discover_containers()
+        if not args or args[0] not in containers:
+            return 'Cú pháp: /restart honeygain-r1\nChỉ restart container Honeygain đã phát hiện.'
+        name = args[0]
+        # Xác minh image/container một lần nữa trước khi thực hiện thao tác.
+        inspect, rc, err = run(['docker', 'inspect', name], timeout=10, check=False)
+        if rc != 0:
+            return f'Không thể xác minh container {name}: {err[:250]}'
+        try:
+            obj = json.loads(inspect)[0]
+            image = obj.get('Config', {}).get('Image', '')
+        except Exception:
+            return 'Không đọc được thông tin container; đã hủy restart.'
+        if 'honeygain' not in image.lower() and not name.lower().startswith('honeygain'):
+            return 'Container không được xác định là Honeygain; đã hủy restart.'
+        _, rc, err = run(['docker', 'restart', '--time', '10', name], timeout=30, check=False)
+        return f'🟢 Đã restart {name}.' if rc == 0 else f'🔴 Restart {name} thất bại: {(err or "unknown error")[:250]}'
+    return 'Lệnh chưa hỗ trợ. Gửi /help để xem danh sách.'
+
+
+def main():
+    if not TOKEN or not CHAT_ID:
+        raise RuntimeError('Không đọc được token/chat_id từ EnvironmentFile')
+    saved = load_json(OFFSET_FILE, {})
+    offset = int(saved.get('offset', 0))
+    print(f'Telegram command bot started; long polling timeout={POLL_TIMEOUT}s.', flush=True)
+    while True:
+        try:
+            updates = api('getUpdates', {
+                'offset': offset,
+                'timeout': POLL_TIMEOUT,
+                'allowed_updates': json.dumps(['message'])
+            }, timeout=POLL_TIMEOUT + 12) or []
+            for update in updates:
+                update_id = int(update.get('update_id', 0))
+                offset = max(offset, update_id + 1)
+                # Ghi offset trước khi xử lý để không xử lý lặp nếu gửi phản hồi lỗi.
+                save_offset(offset)
+                message = update.get('message') or {}
+                chat = message.get('chat') or {}
+                if str(chat.get('id', '')) != str(CHAT_ID):
+                    continue
+                raw = (message.get('text') or '').strip()
+                if not raw.startswith('/'):
+                    continue
+                try:
+                    response = handle_command(raw)
+                    if response:
+                        send(response)
+                except Exception as exc:
+                    print(f'Command error: {type(exc).__name__}: {exc}', flush=True)
+                    try:
+                        send(f'⚠️ Không xử lý được lệnh: {type(exc).__name__}: {str(exc)[:250]}')
+                    except Exception as send_exc:
+                        print(f'Telegram send error: {send_exc}', flush=True)
+        except Exception as exc:
+            print(f'Polling error: {type(exc).__name__}: {exc}', flush=True)
+            time.sleep(3)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,12 @@
+[Unit]
+Description=Run WireGuard Peer Telegram Monitor periodically
+
+[Timer]
+OnBootSec=120s
+OnUnitActiveSec=120s
+AccuracySec=15s
+Persistent=true
+Unit=wg-peer-telegram.service
+
+[Install]
+WantedBy=timers.target

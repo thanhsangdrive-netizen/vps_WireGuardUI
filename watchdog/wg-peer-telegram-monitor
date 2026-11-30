@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+import os, re, json, time, subprocess, urllib.request, urllib.parse
+from pathlib import Path
+from datetime import datetime, timezone
+
+STATE_FILE = Path('/var/lib/wg-honey-telegram/wg-peer-state.json')
+CURL_IMAGE = 'curlimages/curl:8.12.1'
+CHECK_INTERVAL = int(os.getenv('HONEY_NETWORK_CHECK_SECONDS', '300'))
+HANDSHAKE_TIMEOUT = int(os.getenv('WG_HANDSHAKE_TIMEOUT', '300'))
+CONTAINER_RESTART_MIN_GAP = 900
+CONTAINER_RESTART_MAX_PER_HOUR = 3
+LOG_TAIL = 100
+ERROR_RE = re.compile(
+    r'\b(error|failed|fatal|panic)\b|connection reset|connection refused|'
+    r'i/o timeout|context deadline exceeded|no such host|temporary failure in name resolution|'
+    r'network is unreachable|authentication failed|invalid credentials|'
+    r'device name already active', re.I
+)
+AUTH_RE = re.compile(r'authentication failed|invalid credentials|device name already active|already active', re.I)
+
+TOKEN_NAMES = ('TELEGRAM_BOT_TOKEN','BOT_TOKEN','TG_BOT_TOKEN','TELEGRAM_TOKEN','TOKEN')
+CHAT_NAMES = ('TELEGRAM_CHAT_ID','CHAT_ID','TG_CHAT_ID','TELEGRAM_CHATID','CHATID')
+
+def env_first(names):
+    for name in names:
+        value = os.getenv(name, '').strip()
+        if value:
+            return value
+    return ''
+
+TOKEN = env_first(TOKEN_NAMES)
+CHAT_ID = env_first(CHAT_NAMES)
+
+
+def cmd(args, timeout=15, check=True):
+    p = subprocess.run(args, text=True, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, timeout=timeout)
+    if check and p.returncode != 0:
+        raise RuntimeError((p.stderr or p.stdout or f'command failed: {args[0]}').strip()[:500])
+    return p.stdout.strip(), p.returncode, p.stderr.strip()
+
+
+def now_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def load_state():
+    if not STATE_FILE.exists():
+        return {}
+    try:
+        return json.loads(STATE_FILE.read_text(encoding='utf-8'))
+    except Exception as exc:
+        raise RuntimeError(f'State JSON lỗi, không ghi đè dữ liệu: {exc}')
+
+
+def save_state(state):
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE_FILE.with_suffix('.tmp')
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')
+    os.replace(tmp, STATE_FILE)
+
+
+def telegram_api(method, data=None):
+    if not TOKEN:
+        raise RuntimeError('Không tìm thấy Telegram bot token trong EnvironmentFile')
+    url = f'https://api.telegram.org/bot{TOKEN}/{method}'
+    encoded = urllib.parse.urlencode(data or {}).encode()
+    req = urllib.request.Request(url, data=encoded, method='POST')
+    with urllib.request.urlopen(req, timeout=12) as response:
+        result = json.loads(response.read().decode())
+    if not result.get('ok'):
+        raise RuntimeError(f'Telegram API {method} không thành công')
+    return result.get('result')
+
+
+def send_text(text):
+    if not CHAT_ID:
+        raise RuntimeError('Không tìm thấy Telegram chat ID trong EnvironmentFile')
+    chunks = []
+    text = str(text)
+    while len(text) > 3500:
+        cut = text.rfind('\n', 0, 3500)
+        if cut < 1:
+            cut = 3500
+        chunks.append(text[:cut])
+        text = text[cut:].lstrip()
+    if text:
+        chunks.append(text)
+    for chunk in chunks:
+        telegram_api('sendMessage', {'chat_id': CHAT_ID, 'text': chunk,
+                                     'disable_web_page_preview': 'true'})
+
+
+def short_key(key):
+    return key if len(key) <= 22 else key[:10] + '...' + key[-8:]
+
+
+def get_wireguard_snapshot():
+    output, _, _ = cmd(['wg', 'show', 'interfaces'])
+    interfaces = output.split()
+    if not interfaces:
+        raise RuntimeError('Không có WireGuard interface đang hoạt động; bỏ qua để tránh báo xóa nhầm')
+    snapshot, failed = {}, set()
+    for iface in interfaces:
+        try:
+            allowed_out, _, _ = cmd(['wg', 'show', iface, 'allowed-ips'])
+            hs_out, _, _ = cmd(['wg', 'show', iface, 'latest-handshakes'])
+            allowed, handshakes = {}, {}
+            for line in allowed_out.splitlines():
+                parts = line.split(None, 1)
+                if len(parts) == 2:
+                    allowed[parts[0]] = parts[1].strip()
+            for line in hs_out.splitlines():
+                parts = line.split()
+                if len(parts) >= 2:
+                    try: handshakes[parts[0]] = int(parts[1])
+                    except ValueError: pass
+            peers = {}
+            for key, ips in allowed.items():
+                ts = handshakes.get(key, 0)
+                age = max(0, int(time.time()) - ts) if ts else None
+                healthy = bool(ts and age is not None and age <= HANDSHAKE_TIMEOUT)
+                peers[key] = {'allowed_ips': ips, 'handshake': ts,
+                              'age': age, 'healthy': healthy}
+            snapshot[iface] = peers
+        except Exception as exc:
+            failed.add(iface)
+            print(f'WARN WireGuard {iface}: {exc}')
+    if not snapshot:
+        raise RuntimeError('Không đọc được peer trên interface WireGuard nào')
+    return snapshot, failed
+
+
+def discover_honeygain():
+    out, _, _ = cmd(['docker', 'ps', '-a', '--format', '{{.Names}}\t{{.Image}}\t{{.Status}}'])
+    result = {}
+    for line in out.splitlines():
+        parts = line.split('\t', 2)
+        if len(parts) != 3: continue
+        name, image, status = parts
+        if 'honeygain' not in image.lower() and not name.lower().startswith('honeygain'):
+            continue
+        inspect, rc, err = cmd(['docker', 'inspect', name], timeout=10, check=False)
+        if rc != 0: continue
+        try: obj = json.loads(inspect)[0]
+        except Exception: continue
+        networks = sorted((obj.get('NetworkSettings', {}).get('Networks') or {}).keys())
+        running = bool(obj.get('State', {}).get('Running'))
+        result[name] = {'image': image, 'status': status, 'running': running,
+                        'networks': networks}
+    return result
+
+
+def docker_logs(name, tail=LOG_TAIL, since=None):
+    args = ['docker', 'logs', '--tail', str(tail)]
+    if since: args += ['--since', str(since)]
+    args.append(name)
+    out, rc, err = cmd(args, timeout=12, check=False)
+    return (out + '\n' + err).strip()
+
+
+def maybe_restart_stopped(name, state, events):
+    now = int(time.time())
+    records = state.setdefault('restart_history', {}).setdefault(name, [])
+    records[:] = [t for t in records if now - int(t) < 3600]
+    if len(records) < CONTAINER_RESTART_MAX_PER_HOUR:
+        state.setdefault('restart_limit_notified', {})[name] = False
+    if records and now - int(records[-1]) < CONTAINER_RESTART_MIN_GAP:
+        return
+    if len(records) >= CONTAINER_RESTART_MAX_PER_HOUR:
+        if not state.setdefault('restart_limit_notified', {}).get(name):
+            events.append(f'⛔ {name}: đã đạt giới hạn tự restart {CONTAINER_RESTART_MAX_PER_HOUR} lần/giờ; cần kiểm tra thủ công.')
+            state['restart_limit_notified'][name] = True
+        return
+    recent = docker_logs(name, tail=80)
+    if AUTH_RE.search(recent):
+        events.append(f'⚠️ {name}: container đã dừng nhưng log có dấu hiệu lỗi tài khoản/device name. Không tự restart để tránh lặp lỗi đăng nhập hoặc xung đột thiết bị.')
+        return
+    _, rc, err = cmd(['docker', 'restart', '--time', '10', name], timeout=25, check=False)
+    if rc == 0:
+        records.append(now)
+        events.append(f'🔄 {name}: container đã dừng; monitor đã tự restart thành công. Giới hạn: tối đa 3 lần/giờ.')
+    else:
+        events.append(f'❌ {name}: tự restart thất bại: {(err or "unknown error")[:250]}')
+
+
+def probe_network(network):
+    # Dùng container curl tạm, --pull=never để không âm thầm tải image.
+    _, rc, err = cmd(['docker', 'image', 'inspect', CURL_IMAGE], timeout=8, check=False)
+    if rc != 0:
+        return None, 'Thiếu image curlimages/curl:8.12.1 trên VPS; không tự pull image.'
+    out, rc, err = cmd([
+        'docker', 'run', '--rm', '--pull=never', '--network', network,
+        '--entrypoint', 'curl', CURL_IMAGE, '-4', '-fsS', '--max-time', '15',
+        'https://api.ipify.org'
+    ], timeout=22, check=False)
+    if rc != 0:
+        return None, (err or out or 'probe failed')[:250]
+    ip = out.strip().splitlines()[-1] if out.strip() else ''
+    if not re.fullmatch(r'\d{1,3}(?:\.\d{1,3}){3}', ip):
+        return None, f'IP trả về không hợp lệ: {ip[:80]}'
+    return ip, None
+
+
+def get_age_text(age):
+    if age is None: return 'chưa từng handshake'
+    if age < 60: return f'{age}s'
+    if age < 3600: return f'{age // 60} phút'
+    return f'{age // 3600} giờ {(age % 3600) // 60} phút'
+
+
+def monitor_peers(state, current, failed, events):
+    old_interfaces = state.get('interfaces')
+    if old_interfaces is None:
+        state['interfaces'] = {i: {k: v['allowed_ips'] for k, v in p.items()} for i, p in current.items()}
+        state['handshakes'] = {i: {k: v['healthy'] for k, v in p.items()} for i, p in current.items()}
+        return
+
+    old_hs = state.get('handshakes', {})
+    for iface in sorted(set(old_interfaces) | set(current)):
+        if iface in failed: continue
+        if iface not in current:
+            events.append(f'🔴 Interface WireGuard không còn hoạt động: {iface} ({len(old_interfaces.get(iface, {}))} peer trước đó)')
+            continue
+        if iface not in old_interfaces:
+            events.append(f'🟢 Interface WireGuard mới: {iface} ({len(current[iface])} peer)')
+            continue
+        oldp, newp = old_interfaces.get(iface, {}), current[iface]
+        for key in sorted(set(newp) - set(oldp)):
+            events.append(f'🟢 Peer mới trên {iface}\nPublic key: {short_key(key)}\nAllowedIPs: {newp[key]["allowed_ips"]}')
+        for key in sorted(set(oldp) - set(newp)):
+            events.append(f'🔴 Peer bị xóa trên {iface}\nPublic key: {short_key(key)}\nAllowedIPs cũ: {oldp[key]}')
+        for key in sorted(set(oldp) & set(newp)):
+            if oldp[key] != newp[key]['allowed_ips']:
+                events.append(f'🟡 AllowedIPs thay đổi trên {iface}\nPublic key: {short_key(key)}\nCũ: {oldp[key]}\nMới: {newp[key]["allowed_ips"]}')
+
+    # Theo dõi handshake của các peer WireGuard. Cảnh báo theo chuyển trạng thái, không spam mỗi lần quét.
+    next_hs = {}
+    for iface, peers in current.items():
+        next_hs[iface] = {}
+        for key, item in peers.items():
+            healthy = bool(item['healthy'])
+            next_hs[iface][key] = healthy
+            previous = old_hs.get(iface, {}).get(key)
+            if previous is None:
+                if not healthy:
+                    events.append(f'⚠️ Handshake chưa đạt ngưỡng trên {iface}\nPeer: {short_key(key)}\nTrạng thái: {get_age_text(item["age"])}\nNgưỡng cảnh báo: {HANDSHAKE_TIMEOUT}s')
+            elif previous and not healthy:
+                events.append(f'🔴 MẤT HANDSHAKE: {iface}\nPeer: {short_key(key)}\nLần handshake cuối: {get_age_text(item["age"])}\nNgưỡng: {HANDSHAKE_TIMEOUT}s')
+            elif not previous and healthy:
+                events.append(f'🟢 KHÔI PHỤC HANDSHAKE: {iface}\nPeer: {short_key(key)}\nHandshake gần nhất: {get_age_text(item["age"])}')
+    # Giữ nguyên snapshot cũ của interface đọc lỗi, tránh báo xóa nhầm peer khi wg show tạm lỗi.
+    saved_interfaces = {i: {k: v['allowed_ips'] for k, v in p.items()} for i, p in current.items()}
+    saved_hs = next_hs
+    for iface in failed:
+        if iface in old_interfaces:
+            saved_interfaces[iface] = old_interfaces[iface]
+        if iface in old_hs:
+            saved_hs[iface] = old_hs[iface]
+    state['interfaces'] = saved_interfaces
+    state['handshakes'] = saved_hs
+    details = {i: {k: {'age': v['age'], 'healthy': v['healthy']} for k, v in p.items()} for i, p in current.items()}
+    old_details = state.get('handshake_details', {})
+    for iface in failed:
+        if iface in old_details:
+            details[iface] = old_details[iface]
+    state['handshake_details'] = details
+
+
+def monitor_containers(state, containers, events):
+    old = state.get('containers', {})
+    new_state = {}
+    for name, item in containers.items():
+        previous = old.get(name)
+        new_state[name] = {'running': item['running'], 'status': item['status'],
+                           'networks': item['networks'], 'image': item['image']}
+        if previous is None:
+            if state.get('containers_initialized', False):
+                events.append(f'📦 Phát hiện Honeygain container mới: {name}\nTrạng thái: {item["status"]}\nNetwork: {", ".join(item["networks"]) or "none"}')
+        elif previous.get('running') and not item['running']:
+            events.append(f'🔴 Honeygain container đã dừng: {name}\nTrạng thái: {item["status"]}')
+            maybe_restart_stopped(name, state, events)
+        elif not previous.get('running') and item['running']:
+            events.append(f'🟢 Honeygain container đã chạy trở lại: {name}')
+        elif not item['running']:
+            maybe_restart_stopped(name, state, events)
+
+        # Báo lỗi log mới theo fingerprint; không tự restart chỉ vì log lỗi.
+        logs = docker_logs(name, tail=LOG_TAIL, since='3m')
+        candidates = [line.strip() for line in logs.splitlines() if ERROR_RE.search(line)]
+        if candidates:
+            last = candidates[-1][-500:]
+            import hashlib
+            fingerprint = hashlib.sha256(last.encode()).hexdigest()
+            old_fp = state.setdefault('log_fingerprints', {}).get(name)
+            if fingerprint != old_fp:
+                if AUTH_RE.search(last):
+                    events.append(f'⚠️ Honeygain cần kiểm tra tài khoản/device: {name}\n{last}')
+                else:
+                    events.append(f'⚠️ Phát hiện log bất thường ở {name}\n{last}')
+                state['log_fingerprints'][name] = fingerprint
+    for name in sorted(set(old) - set(containers)):
+        events.append(f'⚠️ Honeygain container không còn được Docker phát hiện: {name}')
+    state['containers'] = new_state
+    state['containers_initialized'] = True
+
+
+def monitor_networks(state, containers, events):
+    now = int(time.time())
+    last_check = int(state.get('last_network_check', 0))
+    if now - last_check < CHECK_INTERVAL:
+        return
+    state['last_network_check'] = now
+    old = state.setdefault('networks', {})
+    networks = sorted({n for c in containers.values() for n in c.get('networks', []) if n.startswith('honey-')})
+    for network in networks:
+        ip, error = probe_network(network)
+        previous = old.get(network, {})
+        if error:
+            if error.startswith('Thiếu image curlimages/curl:8.12.1'):
+                if not previous.get('probe_warning_sent'):
+                    events.append(f'⚠️ Chưa thể kiểm tra Internet qua {network}: {error}')
+                old[network] = {**previous, 'probe_warning_sent': True}
+                continue
+            failures = int(previous.get('failures', 0)) + 1
+            old[network] = {'ip': previous.get('ip'), 'failures': failures,
+                            'ok': False if failures >= 2 else previous.get('ok', True)}
+            if failures == 2 and previous.get('ok', True):
+                events.append(f'🔴 MẤT INTERNET qua Docker network {network}\nLỗi kiểm tra: {error}\nĐã thất bại 2 lần liên tiếp.')
+            elif failures > 2 and not previous.get('alerted', False):
+                events.append(f'🔴 Internet vẫn lỗi qua {network}: {error}')
+            old[network]['alerted'] = failures >= 2
+        else:
+            was_bad = previous.get('failures', 0) >= 2 or previous.get('ok') is False
+            old[network] = {'ip': ip, 'failures': 0, 'ok': True, 'alerted': False,
+                            'checked_at': now}
+            if was_bad:
+                events.append(f'🟢 Internet đã khôi phục qua {network}\nPublic IP: {ip}')
+            elif previous.get('ip') and previous.get('ip') != ip:
+                events.append(f'🌐 Public IP thay đổi qua {network}\nCũ: {previous["ip"]}\nMới: {ip}')
+
+
+def format_status(state):
+    lines = ['📊 VPS / WIREGUARD STATUS']
+    wg = state.get('interfaces', {})
+    hs = state.get('handshakes', {})
+    for iface in sorted(wg):
+        lines.append(f'\n{iface}: {len(wg[iface])} peer')
+        for key, ips in wg[iface].items():
+            healthy = hs.get(iface, {}).get(key)
+            detail = state.get('handshake_details', {}).get(iface, {}).get(key, {})
+            age_text = get_age_text(detail.get('age'))
+            lines.append(f'  {"🟢" if healthy else "🔴"} {short_key(key)} | {ips} | handshake: {age_text}')
+    lines.append('\n🐳 HONEYGAIN CONTAINERS')
+    for name, c in sorted(state.get('containers', {}).items()):
+        lines.append(f'{"🟢" if c.get("running") else "🔴"} {name}: {c.get("status")} | {", ".join(c.get("networks", []))}')
+    return '\n'.join(lines)
+
+
+def get_public_ips(state):
+    lines = ['🌐 PUBLIC IP THEO DOCKER NETWORK']
+    networks = state.get('networks', {})
+    if not networks: return 'Chưa có kết quả kiểm tra IP. Lần kiểm tra mạng sẽ chạy theo chu kỳ.'
+    for name, item in sorted(networks.items()):
+        ip = item.get('ip') or 'chưa xác định'
+        status = '🟢 OK' if item.get('ok') else '🔴 lỗi'
+        lines.append(f'{name}: {ip} | {status}')
+    return '\n'.join(lines)
+
+
+def handle_updates(state, containers):
+    offset = int(state.get('telegram_update_offset', 0))
+    try:
+        updates = telegram_api('getUpdates', {'offset': offset, 'timeout': 0,
+                                              'allowed_updates': json.dumps(['message'])})
+    except Exception as exc:
+        print(f'WARN Telegram getUpdates: {exc}')
+        return
+    for update in updates or []:
+        state['telegram_update_offset'] = max(int(state.get('telegram_update_offset', 0)), int(update.get('update_id', 0)) + 1)
+        message = update.get('message') or {}
+        chat = message.get('chat') or {}
+        if str(chat.get('id', '')) != str(CHAT_ID):
+            continue
+        raw = (message.get('text') or '').strip()
+        if not raw.startswith('/'):
+            continue
+        parts = raw.split()
+        command = parts[0].split('@')[0].lower()
+        args = parts[1:]
+        response = None
+        if command in ('/help', '/start', '/menu'):
+            response = ('🤖 WG/Honeygain Monitor\n'
+                        '/status - trạng thái WireGuard và container\n'
+                        '/peers - danh sách peer và handshake\n'
+                        '/ips - public IP theo từng honey network\n'
+                        '/containers - danh sách Honeygain container\n'
+                        '/logs <container> [số dòng] - xem log\n'
+                        '/restart <container> - restart container Honeygain\n'
+                        '/help - trợ giúp')
+        elif command == '/status':
+            response = format_status(state)
+        elif command == '/peers':
+            response = format_status(state)
+        elif command == '/ips':
+            response = get_public_ips(state)
+        elif command == '/containers':
+            lines = ['🐳 HONEYGAIN CONTAINERS']
+            for name, c in sorted(containers.items()):
+                lines.append(f'{"🟢" if c["running"] else "🔴"} {name}\n{c["status"]}\nNetworks: {", ".join(c["networks"]) or "none"}')
+            response = '\n\n'.join(lines) if len(lines) > 1 else 'Không tìm thấy Honeygain container.'
+        elif command == '/logs':
+            if not args or args[0] not in containers:
+                response = 'Cú pháp: /logs honeygain-r1 30\nChỉ chấp nhận đúng tên container Honeygain đã phát hiện.'
+            else:
+                tail = 30
+                if len(args) > 1:
+                    try: tail = max(1, min(100, int(args[1])))
+                    except ValueError: tail = 30
+                logs = docker_logs(args[0], tail=tail)
+                response = f'📜 LOG {args[0]} (tối đa {tail} dòng)\n{logs[-3000:] or "(không có log)"}'
+        elif command == '/restart':
+            if not args or args[0] not in containers:
+                response = 'Cú pháp: /restart honeygain-r1\nChỉ restart container Honeygain đã phát hiện.'
+            else:
+                name = args[0]
+                _, rc, err = cmd(['docker', 'restart', '--time', '10', name], timeout=25, check=False)
+                response = f'🟢 Đã gửi lệnh restart {name}.' if rc == 0 else f'🔴 Restart {name} thất bại: {(err or "unknown error")[:250]}'
+        else:
+            response = 'Lệnh chưa hỗ trợ. Gửi /help để xem danh sách.'
+        try:
+            send_text(response)
+        except Exception as exc:
+            print(f'WARN gửi phản hồi Telegram: {exc}')
+
+
+def main():
+    if not TOKEN or not CHAT_ID:
+        raise RuntimeError('Không đọc được Telegram token/chat_id từ EnvironmentFile')
+    state = load_state()
+    events = []
+
+    try:
+        current, failed = get_wireguard_snapshot()
+        monitor_peers(state, current, failed, events)
+    except Exception as exc:
+        print(f'ERROR WireGuard snapshot: {exc}')
+        # Không đánh dấu peer đã biến mất khi wg show lỗi.
+
+    try:
+        containers = discover_honeygain()
+        monitor_containers(state, containers, events)
+        monitor_networks(state, containers, events)
+    except Exception as exc:
+        print(f'ERROR Docker monitor: {exc}')
+        containers = {}
+
+    # Lưu state và lịch restart trước khi gửi Telegram để không lặp restart
+    # nếu API Telegram tạm thời lỗi. Alert chưa gửi được sẽ được giữ lại để thử lại.
+    pending = state.setdefault('pending_alerts', [])
+    pending.extend(events)
+    if pending:
+        try:
+            message = '🛡️ VPS MONITOR ALERT\n' + now_iso() + '\n\n' + '\n\n'.join(pending)
+            send_text(message)
+            print(f'Sent {len(pending)} alert(s).')
+            state['pending_alerts'] = []
+        except Exception as exc:
+            print(f'WARN Telegram alert delivery; giữ alert để gửi lại: {exc}')
+    else:
+        print('No changes or alerts.')
+
+    handle_updates(state, containers)
+    state['last_run'] = now_iso()
+    save_state(state)
+
+if __name__ == '__main__':
+    main()
