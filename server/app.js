@@ -6,6 +6,7 @@ const auth = require('./auth');
 const { registerRoutes } = require('./routes');
 const { registerMonitorRoutes } = require('./routes-monitor');
 const { registerWatchdogRoutes } = require('./watchdog');
+const { registerHoneyPeerRoutes } = require('./honey-peers');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
@@ -14,6 +15,7 @@ function createApp({ config, store, vpn, collector, updater = null, monitor = nu
   registerRoutes(router, { config, store, vpn, collector, updater, monitor, log });
   if (monitor) registerMonitorRoutes(router, { store, monitor });
   registerWatchdogRoutes(router);
+  registerHoneyPeerRoutes(router, { config });
   const serveStatic = createStatic(PUBLIC_DIR);
 
   function currentUser(req) {
