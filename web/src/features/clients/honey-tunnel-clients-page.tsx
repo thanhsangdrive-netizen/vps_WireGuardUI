@@ -3,7 +3,6 @@ import { ArrowDownToLine, ArrowLeft, Plus, QrCode, RefreshCw, Settings2, Users }
 import { t } from '@/i18n';
 import { useApiQuery } from '@/lib/query';
 import { fmtBytes } from '@/lib/format';
-import { notify } from '@/lib/notify';
 import { Page, PageHeader, SearchInput, EmptyState, ErrorState } from '@/components/common';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
