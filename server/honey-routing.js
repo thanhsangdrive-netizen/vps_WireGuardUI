@@ -1,0 +1,167 @@
+'use strict';
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+const { HttpError } = require('./http');
+
+function run(cmd, args, timeout = 30000) {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { timeout, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) reject(new Error(String(stderr || err.message).trim()));
+      else resolve(String(stdout || '').trim());
+    });
+  });
+}
+function ipInt(value) {
+  const p = String(value).split('.');
+  if (p.length !== 4 || p.some((x) => !/^\d{1,3}$/.test(x) || Number(x) > 255)) return null;
+  return p.reduce((n, x) => (n * 256 + Number(x)) >>> 0, 0) >>> 0;
+}
+function ipText(n) { return [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.'); }
+function parseCidr(value) {
+  const m = /^([^/]+)\/(\d{1,2})$/.exec(String(value || '').trim());
+  if (!m) return null;
+  const addr = ipInt(m[1]), prefix = Number(m[2]);
+  if (addr === null || prefix < 16 || prefix > 29) return null;
+  const mask = (0xffffffff << (32 - prefix)) >>> 0;
+  const network = (addr & mask) >>> 0;
+  const broadcast = (network | (~mask >>> 0)) >>> 0;
+  return { cidr: ipText(network) + '/' + prefix, network, broadcast };
+}
+function usable(c, value) {
+  const n = ipInt(value);
+  return n !== null && n > c.network && n < c.broadcast;
+}
+function validateProfile(b) {
+  const v = {
+    name: String(b.name || '').trim(),
+    interfaceName: String(b.interfaceName || '').trim(),
+    subnet: parseCidr(b.subnet),
+    gateway: String(b.gateway || '').trim(),
+    bridgeName: String(b.bridgeName || '').trim(),
+    networkName: String(b.networkName || '').trim(),
+    table: Number(b.table),
+    priority: Number(b.priority || (10000 + Number(b.table))),
+  };
+  if (!v.name || v.name.length > 64) throw new HttpError(400, 'Profile name is required (max 64 characters)', { field: 'name' });
+  if (!/^[a-zA-Z0-9_.-]{1,15}$/.test(v.interfaceName)) throw new HttpError(400, 'Select a valid WireGuard interface', { field: 'interfaceName' });
+  if (!v.subnet) throw new HttpError(400, 'Subnet must be IPv4 CIDR between /16 and /29', { field: 'subnet' });
+  if (!usable(v.subnet, v.gateway)) throw new HttpError(400, 'Gateway must be a usable IP inside the subnet', { field: 'gateway' });
+  if (!/^[a-zA-Z0-9_.-]{1,15}$/.test(v.bridgeName)) throw new HttpError(400, 'Bridge name must be 1–15 characters', { field: 'bridgeName' });
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(v.networkName)) throw new HttpError(400, 'Docker network name is invalid', { field: 'networkName' });
+  if (!Number.isInteger(v.table) || v.table < 1 || v.table > 32766) throw new HttpError(400, 'Routing table must be 1–32766', { field: 'table' });
+  if (!Number.isInteger(v.priority) || v.priority < 1 || v.priority > 32765) throw new HttpError(400, 'Rule priority must be 1–32765', { field: 'priority' });
+  v.subnet = v.subnet.cidr;
+  return v;
+}
+function createHoneyRouting({ config, vpn, store, log = console }) {
+  const file = path.join(config.dataDir, 'honey-routing.json');
+  let profiles = [];
+  try { const x = JSON.parse(fs.readFileSync(file, 'utf8')); if (Array.isArray(x)) profiles = x; } catch {}
+  async function save() {
+    await fsp.mkdir(config.dataDir, { recursive: true, mode: 0o700 });
+    const tmp = file + '.tmp-' + process.pid;
+    await fsp.writeFile(tmp, JSON.stringify(profiles, null, 2), { mode: 0o600 });
+    await fsp.rename(tmp, file);
+  }
+  const getProfile = (id) => {
+    const p = profiles.find((x) => x.id === String(id));
+    if (!p) throw new HttpError(404, 'Routing profile not found');
+    return p;
+  };
+  async function docker(args, timeout) {
+    try { return await run('docker', args, timeout || 30000); }
+    catch (e) { throw new HttpError(503, 'Docker command failed: ' + e.message); }
+  }
+  async function ensureNetwork(p) {
+    let raw = '';
+    try { raw = await docker(['network', 'inspect', p.networkName]); } catch (e) {
+      if (!/No such network|network .* not found/i.test(e.message)) {
+        // Docker inspect may return different errors for a missing network; verify daemon first.
+        try { await docker(['info', '--format', '{{.ServerVersion}}']); } catch { throw e; }
+      }
+    }
+    if (raw) {
+      const info = JSON.parse(raw)[0], cfg = info && info.IPAM && info.IPAM.Config && info.IPAM.Config[0] || {};
+      const bridge = info && info.Options && info.Options['com.docker.network.bridge.name'];
+      if (!info || info.Driver !== 'bridge' || cfg.Subnet !== p.subnet || cfg.Gateway !== p.gateway || (bridge && bridge !== p.bridgeName))
+        throw new HttpError(409, 'Docker network already exists with different subnet or bridge settings');
+      return;
+    }
+    await docker(['network', 'create', '--driver', 'bridge', '--subnet', p.subnet, '--gateway', p.gateway,
+      '--opt', 'com.docker.network.bridge.name=' + p.bridgeName, p.networkName]);
+  }
+  async function ensureRule(bin, args) {
+    const check = args.slice(), add = args.slice();
+    const i = check.indexOf('-C');
+    if (i >= 0) add[i] = '-A';
+    try { await run(bin, ['-w'].concat(check)); }
+    catch { await run(bin, ['-w'].concat(add)); }
+  }
+  async function setup(p) {
+    if (config.mock) throw new HttpError(409, 'Routing setup is disabled in demo/mock mode');
+    if (!fs.existsSync('/sys/class/net/' + p.interfaceName)) throw new HttpError(409, 'WireGuard interface ' + p.interfaceName + ' is not up');
+    await ensureNetwork(p);
+    const rules = await run('ip', ['rule', 'show']);
+    const same = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
+    const conflict = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && !same);
+    if (conflict) throw new HttpError(409, 'ip rule priority ' + p.priority + ' is already in use');
+    await run('ip', ['route', 'replace', 'default', 'dev', p.interfaceName, 'table', String(p.table)]);
+    if (!same) await run('ip', ['rule', 'add', 'priority', String(p.priority), 'from', p.subnet, 'table', String(p.table)]);
+    await ensureRule('iptables', ['-C', 'FORWARD', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT']);
+    await ensureRule('iptables', ['-C', 'FORWARD', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']);
+    await ensureRule('iptables', ['-t', 'nat', '-C', 'POSTROUTING', '-s', p.subnet, '-o', p.interfaceName, '-j', 'MASQUERADE']);
+    p.configured = true; p.setupAt = Date.now(); p.lastError = null;
+    await save();
+    if (store && store.addEvent) store.addEvent('routing', 'Docker routing profile "' + p.name + '" configured via ' + p.interfaceName);
+    return Object.assign({}, p);
+  }
+  return {
+    list: () => profiles.map((p) => Object.assign({}, p)),
+    async create(body) {
+      const v = validateProfile(body);
+      if (profiles.some((p) => p.subnet === v.subnet || p.table === v.table || p.priority === v.priority || p.bridgeName === v.bridgeName || p.networkName === v.networkName))
+        throw new HttpError(409, 'Subnet, table, priority, bridge or Docker network is already assigned');
+      if (!vpn.ifaces().some((i) => i.iface === v.interfaceName)) throw new HttpError(400, 'WireGuard interface does not exist', { field: 'interfaceName' });
+      const p = Object.assign({ id: randomUUID(), configured: false, setupAt: null, lastError: null, createdAt: Date.now() }, v);
+      profiles.push(p); await save(); return Object.assign({}, p);
+    },
+    setup: (id) => setup(getProfile(id)),
+    async containers(id) {
+      const p = getProfile(id);
+      const raw = await docker(['ps', '-a', '--filter', 'label=com.vps.wgui.routing-profile=' + p.id, '--format', '{{json .}}']);
+      return raw ? raw.split('\n').map((line) => JSON.parse(line)) : [];
+    },
+    async createContainer(id, b) {
+      const p = getProfile(id);
+      if (!p.configured) throw new HttpError(409, 'Run Setup Firewall/Routing before creating a Docker container');
+      const name = String(b.name || '').trim(), image = String(b.image || '').trim();
+      const env = Array.isArray(b.env) ? b.env : [], command = Array.isArray(b.command) ? b.command : [];
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(name)) throw new HttpError(400, 'Container name is invalid', { field: 'name' });
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,254}$/.test(image)) throw new HttpError(400, 'Docker image name is invalid', { field: 'image' });
+      if (env.length > 64 || env.some((x) => typeof x !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*=.{0,4096}$/.test(x))) throw new HttpError(400, 'Environment entries must be KEY=VALUE');
+      if (command.length > 64 || command.some((x) => typeof x !== 'string' || x.length > 4096 || /[\0\r\n]/.test(x))) throw new HttpError(400, 'Command must be a JSON array of arguments');
+      const args = ['run', '-d', '--name', name, '--network', p.networkName, '--restart', 'unless-stopped',
+        '--label', 'com.vps.wgui.routing-profile=' + p.id, '--label', 'com.vps.wgui.routing-name=' + p.name];
+      env.forEach((x) => args.push('--env', x));
+      args.push(image); args.push.apply(args, command);
+      await docker(args, 120000);
+      if (store && store.addEvent) store.addEvent('routing', 'Docker container "' + name + '" created on ' + p.networkName);
+      return { ok: true, name, networkName: p.networkName };
+    },
+  };
+}
+function registerHoneyRoutingRoutes(router, deps) {
+  const manager = createHoneyRouting(deps);
+  router.get('/api/honey-routing', () => ({
+    profiles: manager.list(),
+    host: { linux: process.platform === 'linux', mock: !!deps.config.mock, dockerSocket: fs.existsSync('/var/run/docker.sock') },
+  }));
+  router.post('/api/honey-routing/profiles', (ctx) => manager.create(ctx.body));
+  router.post('/api/honey-routing/profiles/:id/setup', (ctx) => manager.setup(ctx.params.id));
+  router.get('/api/honey-routing/profiles/:id/containers', (ctx) => manager.containers(ctx.params.id));
+  router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
+}
+module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr };
