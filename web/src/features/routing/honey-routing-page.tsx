@@ -36,7 +36,7 @@ export default function HoneyRoutingPage() {
     setBusy('profile');
     try {
       const table = Number(profile.table);
-      const result = await post<Profile>('/api/honey-routing/profiles', { ...profile, table, priority: 10000 + table });
+      const result = await post<Profile>('/api/honey-routing/profiles', { ...profile, table, priority: 10000 + (table % 20000) });
       setSelected(result.id);
       await refreshAll();
       notify.success(t('Routing profile created'));
