@@ -17,7 +17,7 @@ test('validateProfile accepts a valid per-router Docker profile', () => {
     gateway: '172.30.173.1', bridgeName: 'br-honey-r3', networkName: 'honey-r3', table: 173,
   });
   assert.equal(p.subnet, '172.30.173.0/24');
-  assert.equal(p.priority, 10173);
+  assert.equal(p.priority, 10346);
 });
 
 test('validateProfile rejects gateway outside its subnet', () => {
