@@ -102,6 +102,15 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     try { await run(bin, ['-w'].concat(check)); }
     catch { await run(bin, ['-w'].concat(add)); }
   }
+  async function ensureDockerUserRule(args) {
+    const check = args.slice(), insert = args.slice();
+    const i = check.indexOf('-C');
+    if (i >= 0) insert[i] = '-I';
+    const chain = insert.indexOf('DOCKER-USER');
+    insert.splice(chain + 1, 0, '1');
+    try { await run('iptables', ['-w'].concat(check)); }
+    catch { await run('iptables', ['-w'].concat(insert)); }
+  }
   async function setup(p) {
     if (config.mock) throw new HttpError(409, 'Routing setup is disabled in demo/mock mode');
     if (!fs.existsSync('/sys/class/net/' + p.interfaceName)) throw new HttpError(409, 'WireGuard interface ' + p.interfaceName + ' is not up');
@@ -124,8 +133,8 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       await run('ip', ['route', 'replace', 'default', 'dev', p.interfaceName, 'table', String(p.table)]);
       if (!same) await run('ip', ['rule', 'add', 'priority', String(p.priority), 'from', p.subnet, 'table', String(p.table)]);
       // Docker's DOCKER-USER chain runs before FORWARD; install the profile rules there too.
-      await ensureRule('iptables', ['-C', 'DOCKER-USER', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT']);
-      await ensureRule('iptables', ['-C', 'DOCKER-USER', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']);
+      await ensureDockerUserRule(['-C', 'DOCKER-USER', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT']);
+      await ensureDockerUserRule(['-C', 'DOCKER-USER', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']);
       await ensureRule('iptables', ['-C', 'FORWARD', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT']);
       await ensureRule('iptables', ['-C', 'FORWARD', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']);
       await ensureRule('iptables', ['-t', 'nat', '-C', 'POSTROUTING', '-s', p.subnet, '-o', p.interfaceName, '-j', 'MASQUERADE']);
