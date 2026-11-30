@@ -152,7 +152,7 @@ function SystemInterfaceCard({ iface }: {
       </div>
 
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t bg-muted/30 px-4 py-3">
-        <Button variant="outline" size="sm" onClick={() => openHoneyPeerManager(iface.name)}><Users />{t('Clients / QR')}</Button>
+        <Button variant="outline" size="sm" onClick={() => navigate(`#/clients?honey=${encodeURIComponent(iface.name)}`)}><Users />{t('Clients / QR')}</Button>
         <Button variant="outline" size="sm" onClick={() => openHoneyPeerManager(iface.name)}><Plus />{t('New Router peer')}</Button>
         <Button variant="outline" size="sm" asChild><a href={`#/routing?iface=${encodeURIComponent(iface.name)}`}><Network />{t('Docker routing')}</a></Button>
       </div>
