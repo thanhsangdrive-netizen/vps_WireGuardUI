@@ -9,8 +9,9 @@ This feature changes the VPS host routing and firewall and uses the Docker daemo
 For Docker Compose, use the host-network profile (stop the existing service first if it is already running):
 
 1. Create .env beside the compose file and set WG_HOST=your.public.ip.or.domain.
-2. Ensure host forwarding is enabled: sudo sysctl -w net.ipv4.ip_forward=1.
-3. Start with docker compose -f docker-compose.routing.yml up -d --build.
+2. Stop the existing UI container first with docker compose down (persistent data and WireGuard configs remain in the bind-mounted folders).
+3. Persist forwarding: echo net.ipv4.ip_forward=1 | sudo tee /etc/sysctl.d/99-wgui-routing.conf, then run sudo sysctl --system.
+4. Start with docker compose -f docker-compose.routing.yml up -d --build.
 
 The routing compose file uses host networking so ip rule and iptables modify the VPS host namespace. It mounts the Docker socket and adds NET_ADMIN. Do not run both compose definitions simultaneously; they use the same service/container name.
 
@@ -22,7 +23,7 @@ The routing compose file uses host networking so ip rule and iptables modify the
 4. Press Setup Firewall/Routing. This creates/validates the Docker bridge network, adds a default route only to the profile's table, adds a source-based ip rule, forwarding and masquerade rules.
 5. Press Create Docker, choose the profile and fill in container name, image, environment variables and command arguments (JSON array). The container is attached to the profile network.
 
-The manager stores profiles in WGUI_DATA_DIR/honey-routing.json with mode 0600. Setup is idempotent and does not modify the main routing table or wg0.
+The manager stores profiles in WGUI_DATA_DIR/honey-routing.json with mode 0600. Setup is idempotent, restores configured profiles when the UI starts, and does not modify the main routing table or wg0. Honeygain email/password are passed as command arguments; Docker administrators can inspect them, so use a trusted VPS and account.
 
 ## Important
 
