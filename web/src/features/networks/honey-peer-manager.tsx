@@ -25,9 +25,10 @@ function HoneyPeerDialog({ iface, close }: { iface: string; close: () => void })
   const [newPeer, setNewPeer] = useState<NewPeer | null>(null);
   const [qrKey, setQrKey] = useState('');
   const [allowed, setAllowed] = useState<Record<string, string>>({});
+  const [names, setNames] = useState<Record<string, string>>({});
   const endpoint = '/api/honey-peers/' + encodeURIComponent(iface);
   const load = async () => {
-    try { const x = await api<Tunnel>(endpoint); setData(x); setAllowed(Object.fromEntries(x.peers.map(p => [p.publicKey, p.allowedIps]))); }
+    try { const x = await api<Tunnel>(endpoint); setData(x); setAllowed(Object.fromEntries(x.peers.map(p => [p.publicKey, p.allowedIps]))); setNames(Object.fromEntries(x.peers.map(p => [p.publicKey, p.name]))); }
     catch (e) { notify.error(e); }
   };
   useEffect(() => { void load(); }, [iface]);
@@ -44,7 +45,7 @@ function HoneyPeerDialog({ iface, close }: { iface: string; close: () => void })
   };
   const update = async (p: Peer) => {
     setBusy(true);
-    try { await api(endpoint, { method: 'PUT', body: { publicKey: p.publicKey, allowedIps: allowed[p.publicKey] || p.allowedIps } }); await load(); notify.success(t('Peer updated')); }
+    try { await api(endpoint, { method: 'PUT', body: { publicKey: p.publicKey, allowedIps: allowed[p.publicKey] || p.allowedIps, name: names[p.publicKey] || p.name } }); await load(); notify.success(t('Peer updated')); }
     catch (e) { notify.error(e); }
     finally { setBusy(false); }
   };
@@ -77,9 +78,9 @@ function HoneyPeerDialog({ iface, close }: { iface: string; close: () => void })
         <div className="grid gap-2">
           <div className="flex items-center"><h3 className="font-semibold">{t('Peers')} ({data?.peers.length ?? '…'})</h3><span className="flex-1" /><Button variant="ghost" size="sm" onClick={() => void load()}><RefreshCw />{t('Refresh')}</Button></div>
           {data?.peers.map(p => <div key={p.publicKey} className="grid gap-2 rounded-lg border p-3">
-            <div className="flex items-center gap-2"><div className="min-w-0 flex-1 font-medium">{p.name}</div><span className="text-xs text-muted-foreground">{p.managed ? t('QR available') : t('Imported peer')}</span></div>
+            <div className="flex items-center gap-2"><div className="min-w-0 flex-1 font-medium">{names[p.publicKey] || p.name}</div><span className="text-xs text-muted-foreground">{p.managed ? t('QR available') : t('Imported peer')}</span></div>
             <div className="break-all font-mono text-xs text-muted-foreground">{p.publicKey}</div>
-            <div className="flex gap-2"><Input className="font-mono text-xs" value={allowed[p.publicKey] ?? p.allowedIps} onChange={e => setAllowed(v => ({ ...v, [p.publicKey]: e.target.value }))} /><Button variant="outline" size="sm" loading={busy} onClick={() => void update(p)}>{t('Save')}</Button></div>
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]"><Input value={names[p.publicKey] ?? p.name} onChange={e => setNames(v => ({ ...v, [p.publicKey]: e.target.value }))} maxLength={64} placeholder={t('Router name')} /><Input className="font-mono text-xs" value={allowed[p.publicKey] ?? p.allowedIps} onChange={e => setAllowed(v => ({ ...v, [p.publicKey]: e.target.value }))} /><Button variant="outline" size="sm" loading={busy} onClick={() => void update(p)}>{t('Save')}</Button></div>
             <div className="flex flex-wrap gap-2">{p.managed && <><Button variant="outline" size="sm" onClick={() => setQrKey(qrKey === p.publicKey ? '' : p.publicKey)}><QrCode />{t('Show QR')}</Button><Button variant="outline" size="sm" asChild><a href={configHref(p.publicKey)} download={p.name + '.conf'}><Download />{t('Config')}</a></Button></>}<Button variant="destructive" size="sm" onClick={() => void remove(p)}><Trash2 />{t('Remove')}</Button></div>
             {qrKey === p.publicKey && p.managed && <img className="mx-auto size-44 bg-white p-2" src={qrHref(p.publicKey)} alt={t('WireGuard QR')} />}
           </div>)}
