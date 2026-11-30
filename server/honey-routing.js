@@ -86,7 +86,8 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     if (raw) {
       const info = JSON.parse(raw)[0], cfg = info && info.IPAM && info.IPAM.Config && info.IPAM.Config[0] || {};
       const bridge = info && info.Options && info.Options['com.docker.network.bridge.name'];
-      if (!info || info.Driver !== 'bridge' || cfg.Subnet !== p.subnet || cfg.Gateway !== p.gateway || (bridge && bridge !== p.bridgeName))
+      const actualBridge = bridge || (info && info.Id ? 'br-' + info.Id.slice(0, 12) : '');
+      if (!info || info.Driver !== 'bridge' || cfg.Subnet !== p.subnet || cfg.Gateway !== p.gateway || actualBridge !== p.bridgeName)
         throw new HttpError(409, 'Docker network already exists with different subnet or bridge settings');
       return;
     }
