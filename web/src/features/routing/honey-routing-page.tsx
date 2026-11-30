@@ -30,7 +30,6 @@ export default function HoneyRoutingPage({ query }: PageProps) {
     const interfaceName = String(query.iface || '');
     const match = /r(\\d+)$/i.exec(interfaceName);
     const routerNo = match ? Math.max(1, Math.min(250, Number(match[1]))) : 173;
-    const octet = 100 + (routerNo % 150);
     return {
       name: interfaceName ? 'Honey-R' + routerNo : 'Honey-R3',
       interfaceName,
@@ -38,7 +37,7 @@ export default function HoneyRoutingPage({ query }: PageProps) {
       gateway: '172.30.' + routerNo + '.1',
       bridgeName: 'br-honey-r' + routerNo,
       networkName: 'honey-r' + routerNo,
-      table: String(170 + routerNo),
+      table: String(20000 + routerNo),
     };
   });
   const [busy, setBusy] = useState<string | null>(null);
