@@ -110,20 +110,28 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     let allowed = '';
     try { allowed = await run('wg', ['show', p.interfaceName, 'allowed-ips']); } catch (e) { throw new HttpError(409, 'Cannot inspect WireGuard peer AllowedIPs: ' + e.message); }
     if (!allowed.split(/[ \t]+/).includes('0.0.0.0/0')) throw new HttpError(409, 'The WireGuard peer must include 0.0.0.0/0 in AllowedIPs to carry internet traffic through this router');
-    await ensureNetwork(p);
-    const rules = await run('ip', ['rule', 'show']);
-    const same = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
-    const conflict = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && !same);
-    if (conflict) throw new HttpError(409, 'ip rule priority ' + p.priority + ' is already in use');
-    await run('ip', ['route', 'replace', 'default', 'dev', p.interfaceName, 'table', String(p.table)]);
-    if (!same) await run('ip', ['rule', 'add', 'priority', String(p.priority), 'from', p.subnet, 'table', String(p.table)]);
-    await ensureRule('iptables', ['-C', 'FORWARD', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT']);
-    await ensureRule('iptables', ['-C', 'FORWARD', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']);
-    await ensureRule('iptables', ['-t', 'nat', '-C', 'POSTROUTING', '-s', p.subnet, '-o', p.interfaceName, '-j', 'MASQUERADE']);
-    p.configured = true; p.setupAt = Date.now(); p.lastError = null;
-    await save();
-    if (store && store.addEvent) store.addEvent('routing', 'Docker routing profile "' + p.name + '" configured via ' + p.interfaceName);
-    return Object.assign({}, p);
+    const wasConfigured = !!p.configured;
+    try {
+      await ensureNetwork(p);
+      const rules = await run('ip', ['rule', 'show']);
+      const same = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
+      const conflict = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && !same);
+      if (conflict) throw new HttpError(409, 'ip rule priority ' + p.priority + ' is already in use');
+      await run('ip', ['route', 'replace', 'default', 'dev', p.interfaceName, 'table', String(p.table)]);
+      if (!same) await run('ip', ['rule', 'add', 'priority', String(p.priority), 'from', p.subnet, 'table', String(p.table)]);
+      await ensureRule('iptables', ['-C', 'FORWARD', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT']);
+      await ensureRule('iptables', ['-C', 'FORWARD', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']);
+      await ensureRule('iptables', ['-t', 'nat', '-C', 'POSTROUTING', '-s', p.subnet, '-o', p.interfaceName, '-j', 'MASQUERADE']);
+      p.configured = true; p.setupAt = Date.now(); p.lastError = null;
+      await save();
+      if (store && store.addEvent) store.addEvent('routing', 'Docker routing profile "' + p.name + '" configured via ' + p.interfaceName);
+      return Object.assign({}, p);
+    } catch (err) {
+      p.configured = wasConfigured;
+      p.lastError = String(err.message || err).slice(0, 500);
+      await save().catch(() => {});
+      throw err;
+    }
   }
   return {
     list: () => profiles.map((p) => Object.assign({}, p)),
