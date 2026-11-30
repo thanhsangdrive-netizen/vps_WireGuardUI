@@ -220,6 +220,7 @@ function NetworkCard({ s, clients, loadingClients, multi, status }: {
       <div className="mt-auto flex items-center gap-2 border-t bg-muted/30 px-4 py-3">
         <Button variant="outline" size="sm" asChild><a href={`#/clients?iface=${s.id}`}><Users />{t('Clients')}</a></Button>
         <Button variant="outline" size="sm" onClick={() => openClientForm(null, { interfaceId: s.id, onSaved: () => refreshAll() })}><Plus />{t('New client')}</Button>
+        <Button variant="outline" size="sm" asChild><a href={`#/routing?iface=${encodeURIComponent(s.iface)}`}><Network />{t('Docker routing')}</a></Button>
         <span className="flex-1" />
         <Button variant="ghost" size="icon-sm" asChild>
           <a href={`#/networks/${s.id}?tab=settings`} aria-label={t('Settings of {name}', { name: s.iface })} title={t('Settings of {name}', { name: s.iface })}><Settings /></a>
