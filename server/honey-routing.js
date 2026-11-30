@@ -146,11 +146,17 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       const p = getProfile(id);
       if (!p.configured) throw new HttpError(409, 'Run Setup Firewall/Routing before creating a Docker container');
       const name = String(b.name || '').trim(), image = String(b.image || '').trim();
-      const env = Array.isArray(b.env) ? b.env : [], command = Array.isArray(b.command) ? b.command : [];
+      const env = Array.isArray(b.env) ? b.env : [];
+      let command = Array.isArray(b.command) ? b.command.slice() : [];
+      const email = String(b.email || '').trim(), password = String(b.password || '');
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(name)) throw new HttpError(400, 'Container name is invalid', { field: 'name' });
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,254}$/.test(image)) throw new HttpError(400, 'Docker image name is invalid', { field: 'image' });
       if (env.length > 64 || env.some((x) => typeof x !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*=.{0,4096}$/.test(x))) throw new HttpError(400, 'Environment entries must be KEY=VALUE');
       if (command.length > 64 || command.some((x) => typeof x !== 'string' || x.length > 4096 || /[\0\r\n]/.test(x))) throw new HttpError(400, 'Command must be a JSON array of arguments');
+      if (/honeygain/i.test(image)) {
+        if (!email || !password || /[\0\r\n]/.test(email + password)) throw new HttpError(400, 'Honeygain image requires an email and password');
+        command = ['-tou-accept', '-email', email, '-pass', password].concat(command);
+      }
       const args = ['run', '-d', '--name', name, '--network', p.networkName, '--restart', 'unless-stopped',
         '--label', 'com.vps.wgui.routing-profile=' + p.id, '--label', 'com.vps.wgui.routing-name=' + p.name];
       let envDir = null;
