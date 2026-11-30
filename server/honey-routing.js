@@ -132,6 +132,11 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       profiles.push(p); await save(); return Object.assign({}, p);
     },
     setup: (id) => setup(getProfile(id)),
+    async restore() {
+      for (const p of profiles.filter((x) => x.configured)) {
+        try { await setup(p); } catch (e) { log.warn?.('Could not restore Docker routing profile ' + p.name + ': ' + e.message); }
+      }
+    },
     async containers(id) {
       const p = getProfile(id);
       const raw = await docker(['ps', '-a', '--filter', 'label=com.vps.wgui.routing-profile=' + p.id, '--format', '{{json .}}']);
@@ -148,9 +153,20 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       if (command.length > 64 || command.some((x) => typeof x !== 'string' || x.length > 4096 || /[\0\r\n]/.test(x))) throw new HttpError(400, 'Command must be a JSON array of arguments');
       const args = ['run', '-d', '--name', name, '--network', p.networkName, '--restart', 'unless-stopped',
         '--label', 'com.vps.wgui.routing-profile=' + p.id, '--label', 'com.vps.wgui.routing-name=' + p.name];
-      env.forEach((x) => args.push('--env', x));
-      args.push(image); args.push.apply(args, command);
-      await docker(args, 120000);
+      let envDir = null;
+      try {
+        if (env.length) {
+          await fsp.mkdir(config.dataDir, { recursive: true, mode: 0o700 });
+          envDir = await fsp.mkdtemp(path.join(config.dataDir, 'routing-env-'));
+          const envFile = path.join(envDir, '.env');
+          await fsp.writeFile(envFile, env.join('\n') + '\n', { mode: 0o600 });
+          args.push('--env-file', envFile);
+        }
+        args.push(image); args.push.apply(args, command);
+        await docker(args, 120000);
+      } finally {
+        if (envDir) await fsp.rm(envDir, { recursive: true, force: true }).catch(() => {});
+      }
       if (store && store.addEvent) store.addEvent('routing', 'Docker container "' + name + '" created on ' + p.networkName);
       return { ok: true, name, networkName: p.networkName };
     },
@@ -158,6 +174,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
 }
 function registerHoneyRoutingRoutes(router, deps) {
   const manager = createHoneyRouting(deps);
+  manager.restore().catch((e) => deps.log?.warn?.('Docker routing restore failed: ' + e.message));
   router.get('/api/honey-routing', () => ({
     profiles: manager.list(),
     host: { linux: process.platform === 'linux', mock: !!deps.config.mock, dockerSocket: fs.existsSync('/var/run/docker.sock') },
