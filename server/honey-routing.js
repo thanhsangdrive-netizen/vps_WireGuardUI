@@ -5,6 +5,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { HttpError } = require('./http');
+const ip = require('./ip');
 
 function run(cmd, args, timeout = 30000) {
   return new Promise((resolve, reject) => {
@@ -117,6 +118,9 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       const same = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
       const conflict = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && !same);
       if (conflict) throw new HttpError(409, 'ip rule priority ' + p.priority + ' is already in use');
+      const tableRoutes = await run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => '');
+      const routeConflict = tableRoutes.split('\n').filter(Boolean).some((line) => !line.startsWith('default dev ' + p.interfaceName));
+      if (routeConflict) throw new HttpError(409, 'Routing table ' + p.table + ' already contains routes; choose an unused table ID');
       await run('ip', ['route', 'replace', 'default', 'dev', p.interfaceName, 'table', String(p.table)]);
       if (!same) await run('ip', ['rule', 'add', 'priority', String(p.priority), 'from', p.subnet, 'table', String(p.table)]);
       // Docker's DOCKER-USER chain runs before FORWARD; install the profile rules there too.
@@ -143,6 +147,8 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       if (profiles.some((p) => p.subnet === v.subnet || p.table === v.table || p.priority === v.priority || p.bridgeName === v.bridgeName || p.networkName === v.networkName))
         throw new HttpError(409, 'Subnet, table, priority, bridge or Docker network is already assigned');
       if (!vpn.ifaces().some((i) => i.iface === v.interfaceName)) throw new HttpError(400, 'WireGuard interface does not exist', { field: 'interfaceName' });
+      const overlap = vpn.ifaces().find((i) => i.address && ip.cidrsOverlap(i.address, v.subnet));
+      if (overlap) throw new HttpError(409, 'Docker subnet overlaps WireGuard network ' + overlap.iface + ' (' + overlap.address + ')');
       const p = Object.assign({ id: randomUUID(), configured: false, setupAt: null, lastError: null, createdAt: Date.now() }, v);
       profiles.push(p); await save(); return Object.assign({}, p);
     },
