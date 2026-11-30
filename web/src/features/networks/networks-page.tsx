@@ -75,6 +75,7 @@ export default function NetworksPage({ query }: PageProps) {
           {list.map((s) => (
             <NetworkCard key={s.id} s={s} clients={clients.data} loadingClients={!clients.data} multi={list.length > 1} status={ifaceStatus(app.status, s.id)} />
           ))}
+          {extraIfaces.map((iface) => <SystemInterfaceCard key={iface.name} iface={iface} />)}
           <button
             type="button"
             onClick={addNetwork}
@@ -89,47 +90,6 @@ export default function NetworksPage({ query }: PageProps) {
         </div>
       )}
 
-      {extraIfaces.length > 0 && (
-        <section className="grid gap-3">
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight">{t('Other WireGuard interfaces')}</h2>
-            <p className="text-sm text-muted-foreground">{t('System interfaces reported by VPS Watchdog, including separate Honeygain tunnels. Managed networks above are not repeated.')}</p>
-          </div>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {extraIfaces.map((iface) => (
-              <Card key={iface.name} className="gap-0 overflow-hidden py-0 shadow-card">
-                <div className="flex items-start gap-3 p-5 pb-4">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-brand-soft-strong bg-brand-soft text-brand-text">
-                    <Network className="size-5" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-mono text-base font-semibold tracking-tight">{iface.name}</div>
-                    <div className="text-xs text-muted-foreground">{t('Watchdog peer health')}</div>
-                  </div>
-                  <span className="shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums">
-                    {iface.healthyCount}/{iface.peerCount} {t('healthy')}
-                  </span>
-                </div>
-                <div className="grid gap-2 border-t p-4">
-                  {iface.peers.map((peer) => (
-                    <div key={peer.key} className="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
-                      <div className="min-w-0">
-                        <div className="truncate font-mono text-xs" title={peer.key}>{peer.key}</div>
-                        <div className="break-all text-xs text-muted-foreground">{peer.allowedIps || t('No AllowedIPs')}</div>
-                      </div>
-                      <div className={cn('flex shrink-0 items-center gap-1.5 text-xs', peer.healthy ? 'text-success' : 'text-warning')}>
-                        {peer.healthy ? <CheckCircle2 className="size-4" /> : <AlertTriangle className="size-4" />}
-                        {peer.age == null ? t('No handshake') : t('{seconds}s ago', { seconds: peer.age })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </Card>
-            ))}
-          </div>
-        </section>
-      )}
-
       {ifaces.data && list.length < 2 && (
         <Card className="flex-row items-start gap-4 p-5 shadow-card">
           <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-muted/60 text-muted-foreground"><Info className="size-4" /></span>
@@ -141,6 +101,46 @@ export default function NetworksPage({ query }: PageProps) {
         </Card>
       )}
     </Page>
+  );
+}
+
+function SystemInterfaceCard({ iface }: {
+  iface: {
+    name: string;
+    peerCount: number;
+    healthyCount: number;
+    peers: { key: string; allowedIps: string; healthy: boolean; age: number | null }[];
+  };
+}) {
+  return (
+    <Card className="gap-0 overflow-hidden py-0 shadow-card">
+      <div className="flex items-start gap-3 p-5 pb-4">
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-brand-soft-strong bg-brand-soft text-brand-text">
+          <Network className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-mono text-base font-semibold tracking-tight">{iface.name}</div>
+          <div className="text-xs text-muted-foreground">{t('Watchdog peer health')}</div>
+        </div>
+        <span className="shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums">
+          {iface.healthyCount}/{iface.peerCount} {t('healthy')}
+        </span>
+      </div>
+      <div className="grid gap-2 border-t p-4">
+        {iface.peers.map((peer) => (
+          <div key={peer.key} className="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
+            <div className="min-w-0">
+              <div className="truncate font-mono text-xs" title={peer.key}>{peer.key}</div>
+              <div className="break-all text-xs text-muted-foreground">{peer.allowedIps || t('No AllowedIPs')}</div>
+            </div>
+            <div className={cn('flex shrink-0 items-center gap-1.5 text-xs', peer.healthy ? 'text-success' : 'text-warning')}>
+              {peer.healthy ? <CheckCircle2 className="size-4" /> : <AlertTriangle className="size-4" />}
+              {peer.age == null ? t('No handshake') : t('{seconds}s ago', { seconds: peer.age })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }
 
