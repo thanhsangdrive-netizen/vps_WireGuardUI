@@ -122,7 +122,7 @@ export default function HoneyRoutingPage() {
             {profiles.map((p) => (
               <div key={p.id} className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 font-medium">{p.name}{p.configured ? <span className="inline-flex items-center gap-1 text-xs text-emerald-600"><CheckCircle2 className="size-3.5" />{t('Configured')}</span> : <span className="text-xs text-muted-foreground">{t('Not configured')}</span>}</div>
+                  <div className="flex flex-wrap items-center gap-2 font-medium">{p.name}{p.configured ? <span className="inline-flex items-center gap-1 text-xs text-success"><CheckCircle2 className="size-3.5" />{t('Configured')}</span> : <span className="text-xs text-muted-foreground">{t('Not configured')}</span>}</div>
                   <div className="mt-1 text-xs text-muted-foreground">{p.interfaceName} · {p.subnet} · table {p.table} · {p.networkName}</div>
                   {p.lastError && <p className="mt-1 text-xs text-destructive">{p.lastError}</p>}
                 </div>
