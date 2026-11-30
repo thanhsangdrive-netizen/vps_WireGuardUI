@@ -19,7 +19,7 @@ export default {
   'Create profile': 'Tạo profile',
   'Routing profile created': 'Đã tạo profile điều hướng',
   '2. Setup firewall and routing': '2. Thiết lập firewall và routing',
-  'Creates the Docker bridge, source policy route, forwarding and NAT rules. Safe to run again.': 'Tạo Docker bridge, policy route theo nguồn, rule forwarding và NAT. Có thể chạy lại an toàn.',
+  'Creates the Docker bridge and policy routes, forwarding and NAT rules, with a guard against falling back to the VPS WAN. Safe to run again.': 'Tạo Docker bridge, policy route, rule forwarding và NAT, kèm rule chặn traffic rơi về WAN của VPS khi tunnel lỗi. Có thể chạy lại an toàn.',
   'Before setup: set Table=off on the WireGuard interface and ensure its router peer AllowedIPs includes 0.0.0.0/0. This keeps wg-quick from changing the main routing table.': 'Trước khi setup: đặt Table=off trên interface WireGuard và đảm bảo AllowedIPs của peer router có 0.0.0.0/0. Điều này ngăn wg-quick thay đổi bảng định tuyến chính.',
   'Create a profile first.': 'Hãy tạo profile trước.',
   'Configured': 'Đã cấu hình',
