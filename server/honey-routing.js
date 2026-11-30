@@ -160,7 +160,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     list: () => profiles.map((p) => Object.assign({}, p)),
     async create(body) {
       const v = validateProfile(body);
-      if (profiles.some((p) => p.subnet === v.subnet || p.table === v.table || p.priority === v.priority || p.priority + 1 === v.priority || p.priority === v.priority + 1 || p.priority + 1 === v.priority + 1 || p.bridgeName === v.bridgeName || p.networkName === v.networkName))
+      if (profiles.some((p) => p.subnet === v.subnet || p.table === v.table || p.priority === v.priority || p.priority + 1 === v.priority || p.priority === v.priority + 1 || p.bridgeName === v.bridgeName || p.networkName === v.networkName))
         throw new HttpError(409, 'Subnet, table, priority, bridge or Docker network is already assigned');
       if (!vpn.ifaces().some((i) => i.iface === v.interfaceName)) throw new HttpError(400, 'WireGuard interface does not exist', { field: 'interfaceName' });
       const overlap = vpn.ifaces().find((i) => i.address && ip.cidrsOverlap(i.address, v.subnet));
