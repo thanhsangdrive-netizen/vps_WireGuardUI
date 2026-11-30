@@ -113,21 +113,30 @@ function SystemInterfaceCard({ iface }: {
     peers: { key: string; allowedIps: string; healthy: boolean; age: number | null }[];
   };
 }) {
+  // These interfaces are discovered from Watchdog, not created by WireGuard UI.
+  // Their Router peers are managed through the Honey peer API, never through wg0.
+  const healthy = iface.healthyCount === iface.peerCount;
   return (
     <Card className="gap-0 overflow-hidden py-0 shadow-card">
       <div className="flex items-start gap-3 p-5 pb-4">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-brand-soft-strong bg-brand-soft text-brand-text">
-          <Network className="size-5" />
+        <span className={cn('grid size-10 shrink-0 place-items-center rounded-lg border', healthy ? 'border-brand-soft-strong bg-brand-soft text-brand-text' : 'border-danger-border bg-danger-soft text-danger')}>
+          <Server className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="truncate font-mono text-base font-semibold tracking-tight">{iface.name}</div>
-          <div className="text-xs text-muted-foreground">{t('Watchdog peer health')}</div>
+          <div className="text-xs text-muted-foreground">{t('Honey router tunnel · Watchdog detected')}</div>
         </div>
-        <span className="shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums">
+        <span className={cn('shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums', healthy ? 'text-success' : 'text-warning')}>
           {iface.healthyCount}/{iface.peerCount} {t('healthy')}
         </span>
       </div>
-      <div className="grid gap-2 border-t p-4">
+
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-t px-5 py-4">
+        <Fact label={t('Router clients')}>{iface.peerCount}</Fact>
+        <Fact label={t('Healthy peers')}>{iface.healthyCount} / {iface.peerCount}</Fact>
+      </dl>
+
+      <div className="grid gap-2 px-5 pb-4">
         {iface.peers.map((peer) => (
           <div key={peer.key} className="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
             <div className="min-w-0">
@@ -141,8 +150,10 @@ function SystemInterfaceCard({ iface }: {
           </div>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t bg-muted/30 px-4 py-3">
-        <Button variant="outline" size="sm" onClick={() => openHoneyPeerManager(iface.name)}><Users />{t('Manage Router clients')}</Button>
+
+      <div className="mt-auto flex flex-wrap items-center gap-2 border-t bg-muted/30 px-4 py-3">
+        <Button variant="outline" size="sm" onClick={() => openHoneyPeerManager(iface.name)}><Users />{t('Clients / QR')}</Button>
+        <Button variant="outline" size="sm" onClick={() => openHoneyPeerManager(iface.name)}><Plus />{t('New Router peer')}</Button>
         <Button variant="outline" size="sm" asChild><a href={`#/routing?iface=${encodeURIComponent(iface.name)}`}><Network />{t('Docker routing')}</a></Button>
       </div>
     </Card>
