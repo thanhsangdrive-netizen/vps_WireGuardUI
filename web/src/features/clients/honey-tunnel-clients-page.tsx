@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDownToLine, ArrowLeft, Plus, QrCode, RefreshCw, Search, Settings2, Users } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeft, Plus, QrCode, RefreshCw, Settings2, Users } from 'lucide-react';
 import { t } from '@/i18n';
 import { useApiQuery } from '@/lib/query';
 import { fmtBytes } from '@/lib/format';
