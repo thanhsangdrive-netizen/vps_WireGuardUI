@@ -57,7 +57,7 @@ export default function HoneyTunnelClientsPage({ iface }: { iface: string }) {
   const header = (
     <PageHeader
       title={t('Clients')}
-      description={t('Manage Router peers on {iface}. This tunnel is separate from wg0.', { iface })}
+      description={`Manage Router peers on ${iface}. This tunnel is separate from wg0.`}
       actions={(
         <>
           <Button variant="outline" asChild><a href="#/networks"><ArrowLeft />{t('Networks')}</a></Button>
@@ -75,8 +75,8 @@ export default function HoneyTunnelClientsPage({ iface }: { iface: string }) {
       {header}
       <Card className="gap-4 p-4 shadow-card">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <SearchInput value={search} onChange={setSearch} placeholder={t('Search name, key, AllowedIPs…')} className="w-full sm:w-80" />
-          <ToggleGroup type="single" variant="outline" size="sm" value={filter} onValueChange={(v) => v && setFilter(v)} aria-label={t('Peer status')}>
+          <SearchInput value={search} onChange={setSearch} placeholder="Search name, key, AllowedIPs…" className="w-full sm:w-80" />
+          <ToggleGroup type="single" variant="outline" size="sm" value={filter} onValueChange={(v) => v && setFilter(v)} aria-label="Peer status">
             <ToggleGroupItem value="all">{t('All')} <span className="ml-1 tabular-nums">{data?.peers.length ?? '…'}</span></ToggleGroupItem>
             <ToggleGroupItem value="online">{t('Online')}</ToggleGroupItem>
             <ToggleGroupItem value="offline">{t('Offline')}</ToggleGroupItem>
@@ -87,13 +87,13 @@ export default function HoneyTunnelClientsPage({ iface }: { iface: string }) {
       </Card>
 
       {!data ? (
-        <Card className="p-6 text-sm text-muted-foreground" aria-busy="true">{t('Loading clients…')}</Card>
+        <Card className="p-6 text-sm text-muted-foreground" aria-busy="true">Loading clients…</Card>
       ) : !peers.length ? (
         <Card className="shadow-card">
           <EmptyState
             icon={Users}
-            title={t('No clients found')}
-            description={t('Create a Router peer and scan its WireGuard QR code.')}
+            title="No clients found"
+            description="Create a Router peer and scan its WireGuard QR code."
             actions={<Button onClick={create}><Plus />{t('New client')}</Button>}
           />
         </Card>
@@ -104,10 +104,10 @@ export default function HoneyTunnelClientsPage({ iface }: { iface: string }) {
               <thead className="border-b bg-muted/30 text-left">
                 <tr>
                   <th className="px-4 py-3 font-medium">{t('Client')}</th>
-                  <th className="px-4 py-3 font-medium">{t('Address / AllowedIPs')}</th>
+                  <th className="px-4 py-3 font-medium">Address / AllowedIPs</th>
                   <th className="px-4 py-3 font-medium">{t('Status')}</th>
                   <th className="px-4 py-3 font-medium">{t('Usage')}</th>
-                  <th className="px-4 py-3 font-medium">{t('QR / Config')}</th>
+                  <th className="px-4 py-3 font-medium">QR / Config</th>
                   <th className="px-4 py-3 font-medium">{t('Actions')}</th>
                 </tr>
               </thead>
@@ -138,7 +138,7 @@ export default function HoneyTunnelClientsPage({ iface }: { iface: string }) {
                             <Button size="sm" variant="outline" onClick={() => manage(p)}><QrCode />{t('Show QR')}</Button>
                             <Button size="sm" variant="outline" asChild><a href={configUrl(p)} download={p.name + '.conf'}><ArrowDownToLine />{t('Config')}</a></Button>
                           </div>
-                        ) : <span className="text-xs text-muted-foreground">{t('Imported peer · QR not saved')}</span>}
+                        ) : <span className="text-xs text-muted-foreground">Imported peer · QR not saved</span>}
                       </td>
                       <td className="px-4 py-3"><Button size="sm" variant="outline" onClick={() => manage(p)}><Settings2 />{t('Manage')}</Button></td>
                     </tr>
