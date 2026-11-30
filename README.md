@@ -25,7 +25,7 @@
 </p>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh | sudo bash
 ```
 
 ![The dashboard: devices online, live throughput, today's traffic and server health](docs/screenshots/en/dashboard.webp)
@@ -158,13 +158,13 @@ Requirements: a Linux server (Ubuntu 22.04+, Debian 11+, Rocky/Alma/RHEL 9, Fedo
 Sign in to the server over SSH and run:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh | sudo bash
 ```
 
 If a domain already points at the server, add it to get HTTPS with a real certificate (recommended, see [HTTPS](#https-recommended)):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --domain vpn.example.com
+curl -fsSL https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh | sudo bash -s -- --domain vpn.example.com
 ```
 
 The installer downloads the latest version from this repository, installs WireGuard and the web UI, and keeps a copy of itself at `/opt/wireguard-ui/install.sh` for updates, password resets and uninstalling. Options from [Installer options](#installer-options) go after `bash -s --`.
@@ -175,7 +175,7 @@ The installer downloads the latest version from this repository, installs WireGu
 Download the installer, read it, then run it. On its own it downloads the rest from GitHub:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh
 less install.sh
 sudo bash install.sh --domain vpn.example.com
 ```
@@ -183,8 +183,8 @@ sudo bash install.sh --domain vpn.example.com
 Or clone the repository; the installer then uses the files of the clone:
 
 ```bash
-git clone https://github.com/theweakestharrison/WireGuardUI.git
-cd WireGuardUI
+git clone https://github.com/thanhsangdrive-netizen/vps_WireGuardUI.git
+cd vps_WireGuardUI
 sudo bash install.sh
 ```
 
@@ -275,7 +275,7 @@ Things to check before you buy:
 These options only apply to the first install. After that, change everything in **Settings**. With the one-line install they go after `bash -s --`, for example:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --ipv6 --dns 9.9.9.9
+curl -fsSL https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh | sudo bash -s -- --ipv6 --dns 9.9.9.9
 ```
 
 ### Update
@@ -315,7 +315,7 @@ sudo bash /opt/wireguard-ui/install.sh --uninstall --purge   # deletes everythin
 Clone the repository and set `WG_HOST` in `docker-compose.yml` to the server's public IP or domain, then:
 
 ```bash
-git clone https://github.com/theweakestharrison/WireGuardUI.git && cd WireGuardUI
+git clone https://github.com/thanhsangdrive-netizen/vps_WireGuardUI.git && cd vps_WireGuardUI
 nano docker-compose.yml            # set WG_HOST
 docker compose up -d
 docker compose logs wireguard-ui   # shows the generated admin password
@@ -330,7 +330,7 @@ The container needs `NET_ADMIN` and IP forwarding (already set in the compose fi
 On any OS with Node.js 22.13 or newer:
 
 ```bash
-git clone https://github.com/theweakestharrison/WireGuardUI.git && cd WireGuardUI
+git clone https://github.com/thanhsangdrive-netizen/vps_WireGuardUI.git && cd vps_WireGuardUI
 npm run demo
 ```
 
@@ -440,7 +440,7 @@ Networks are isolated from each other by default.
 
 ### Moving from another WireGuard setup
 
-- **On the installer:** `sudo bash install.sh --import` (or `curl -fsSL https://raw.githubusercontent.com/theweakestharrison/WireGuardUI/main/install.sh | sudo bash -s -- --import`) takes over a `wg0` that another script (for example *wireguard-install*) set up. It keeps the server key, port, subnet and all peers, so devices keep working without any change.
+- **On the installer:** `sudo bash install.sh --import` (or `curl -fsSL https://raw.githubusercontent.com/thanhsangdrive-netizen/vps_WireGuardUI/main/install.sh | sudo bash -s -- --import`) takes over a `wg0` that another script (for example *wireguard-install*) set up. It keeps the server key, port, subnet and all peers, so devices keep working without any change.
 - **In the UI:** **Networks → Import config** pastes or uploads any server `wg0.conf` into a network.
 - **How peers appear:** imported peers show up as *Own key* clients, because their private keys live on the devices. Comments such as `### Client alice` become client names.
 
