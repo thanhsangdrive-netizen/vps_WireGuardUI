@@ -59,10 +59,23 @@ function replacePeerBlock(text, pub, transform) {
     } else if (start >= 0 && /^\s*PublicKey\s*=\s*/i.test(lines[i]) && lines[i].split('=')[1].trim() === pub) {
       end = lines.slice(i + 1).findIndex(l => /^\s*\[Peer\]\s*$/i.test(l));
       if (end < 0) end = lines.length; else end += i + 1;
-      return transform(lines.slice(start, end)).length ? lines.slice(0, start).concat(transform(lines.slice(start, end)), lines.slice(end)).join('\n') : lines.slice(0, start).concat(lines.slice(end)).join('\n');
+      const replacement = transform(lines.slice(start, end));
+      return replacement.length ? lines.slice(0, start).concat(replacement, lines.slice(end)).join('\n') : lines.slice(0, start).concat(lines.slice(end)).join('\n');
     }
   }
   throw new HttpError(404, 'Peer not found in interface config');
+}
+function updatePeerAllowedIps(text, pub, allowed) {
+  let found = false;
+  const updated = replacePeerBlock(text, pub, lines => lines.map(line => {
+    if (/^\s*AllowedIPs\s*=/i.test(line)) {
+      found = true;
+      return line.replace(/^\s*AllowedIPs\s*=\s*/i, 'AllowedIPs = ' + allowed);
+    }
+    return line;
+  }));
+  if (!found) throw new HttpError(409, 'Peer config is missing AllowedIPs');
+  return updated;
 }
 function listPeersDump(dump) {
   const rows = dump.split('\n').slice(1).filter(Boolean);
@@ -139,7 +152,7 @@ function createHoneyPeers({ config }) {
       if (!s.rows.some(p => p.publicKey === pub)) throw new HttpError(404, 'Peer not found');
       const allowed = String(body.allowedIps || '').trim();
       if (!allowed || !allowed.split(',').every(x => /^\s*\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}\s*$/.test(x) || /^\s*[0-9a-fA-F:]+\/\d{1,3}\s*$/.test(x))) throw new HttpError(400, 'AllowedIPs must be valid CIDR entries');
-      const conf = replacePeerBlock(s.conf, pub, lines => lines.map(l => /^\\s*AllowedIPs\\s*=/i.test(l) ? 'AllowedIPs = ' + allowed : l));
+      const conf = replacePeerBlock(s.conf, pub, lines => lines.map(l => /^\s*AllowedIPs\s*=/i.test(l) ? 'AllowedIPs = ' + allowed : l));
       await fsp.writeFile(s.confPath, conf, { mode: 0o600 });
       await run('wg', ['set', s.name, 'peer', pub, 'allowed-ips', allowed]);
       const state = readState(stateFile); state[s.name] ||= {}; state[s.name][pub] ||= {};
@@ -173,4 +186,4 @@ function registerHoneyPeerRoutes(router, deps) {
   router.get('/api/honey-peers/:iface/config', async ctx => send(ctx.res, 200, await manager.config(ctx.params.iface, ctx.query.publicKey), { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }));
   router.get('/api/honey-peers/:iface/qr.svg', async ctx => send(ctx.res, 200, qr.toSvg(await manager.config(ctx.params.iface, ctx.query.publicKey)), { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' }));
 }
-module.exports = { createHoneyPeers, registerHoneyPeerRoutes, parseAddress, replacePeerBlock };
+module.exports = { createHoneyPeers, registerHoneyPeerRoutes, parseAddress, replacePeerBlock, updatePeerAllowedIps };

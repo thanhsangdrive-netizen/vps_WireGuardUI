@@ -13,17 +13,17 @@ type Peer = { publicKey: string; allowedIps: string; latestHandshake: number; rx
 type Tunnel = { interfaceName: string; address: string; port: number; endpoint: string | null; serverPublicKey: string; peers: Peer[] };
 type NewPeer = { publicKey: string; name: string; address: string; config: string };
 
-export function openHoneyPeerManager(iface: string) {
-  openDialog((close) => <HoneyPeerDialog iface={iface} close={close} />);
+export function openHoneyPeerManager(iface: string, initialQrKey = '') {
+  openDialog((close) => <HoneyPeerDialog iface={iface} initialQrKey={initialQrKey} close={close} />);
 }
 
-function HoneyPeerDialog({ iface, close }: { iface: string; close: () => void }) {
+function HoneyPeerDialog({ iface, initialQrKey, close }: { iface: string; initialQrKey: string; close: () => void }) {
   const d = useClosable(close);
   const [data, setData] = useState<Tunnel | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [newPeer, setNewPeer] = useState<NewPeer | null>(null);
-  const [qrKey, setQrKey] = useState('');
+  const [qrKey, setQrKey] = useState(initialQrKey);
   const [allowed, setAllowed] = useState<Record<string, string>>({});
   const [names, setNames] = useState<Record<string, string>>({});
   const endpoint = '/api/honey-peers/' + encodeURIComponent(iface);

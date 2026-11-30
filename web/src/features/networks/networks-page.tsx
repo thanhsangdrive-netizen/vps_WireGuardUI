@@ -124,7 +124,7 @@ function SystemInterfaceCard({ iface }: {
         </span>
         <div className="min-w-0 flex-1">
           <div className="truncate font-mono text-base font-semibold tracking-tight">{iface.name}</div>
-          <div className="text-xs text-muted-foreground">{t('Honey router tunnel · Watchdog detected')}</div>
+          <div className="text-xs text-muted-foreground">Honey router tunnel · Watchdog detected</div>
         </div>
         <span className={cn('shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums', healthy ? 'text-success' : 'text-warning')}>
           {iface.healthyCount}/{iface.peerCount} {t('healthy')}
@@ -132,8 +132,8 @@ function SystemInterfaceCard({ iface }: {
       </div>
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-4 border-t px-5 py-4">
-        <Fact label={t('Router clients')}>{iface.peerCount}</Fact>
-        <Fact label={t('Healthy peers')}>{iface.healthyCount} / {iface.peerCount}</Fact>
+        <Fact label="Router clients">{iface.peerCount}</Fact>
+        <Fact label="Healthy peers">{iface.healthyCount} / {iface.peerCount}</Fact>
       </dl>
 
       <div className="grid gap-2 px-5 pb-4">
@@ -152,8 +152,8 @@ function SystemInterfaceCard({ iface }: {
       </div>
 
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t bg-muted/30 px-4 py-3">
-        <Button variant="outline" size="sm" onClick={() => openHoneyPeerManager(iface.name)}><Users />{t('Clients / QR')}</Button>
-        <Button variant="outline" size="sm" onClick={() => openHoneyPeerManager(iface.name)}><Plus />{t('New Router peer')}</Button>
+        <Button variant="outline" size="sm" onClick={() => navigate(`#/clients?honey=${encodeURIComponent(iface.name)}`)}><Users />{t('Clients')} / QR</Button>
+        <Button variant="outline" size="sm" onClick={() => openHoneyPeerManager(iface.name)}><Plus />{t('New client')}</Button>
         <Button variant="outline" size="sm" asChild><a href={`#/routing?iface=${encodeURIComponent(iface.name)}`}><Network />{t('Docker routing')}</a></Button>
       </div>
     </Card>
