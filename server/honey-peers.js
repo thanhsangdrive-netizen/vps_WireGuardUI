@@ -138,12 +138,12 @@ function createHoneyPeers({ config }) {
       const s = await inspect(name), pub = String(body.publicKey || '');
       if (!s.rows.some(p => p.publicKey === pub)) throw new HttpError(404, 'Peer not found');
       const allowed = String(body.allowedIps || '').trim();
-      if (!allowed || !allowed.split(',').every(x => /^\\s*\\d{1,3}(?:\\.\\d{1,3}){3}\\/\\d{1,2}\\s*$/.test(x) || /^\\s*[0-9a-fA-F:]+\\/\\d{1,3}\\s*$/.test(x))) throw new HttpError(400, 'AllowedIPs must be valid CIDR entries');
+      if (!allowed || !allowed.split(',').every(x => /^\s*\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}\s*$/.test(x) || /^\s*[0-9a-fA-F:]+\/\d{1,3}\s*$/.test(x))) throw new HttpError(400, 'AllowedIPs must be valid CIDR entries');
       const conf = replacePeerBlock(s.conf, pub, lines => lines.map(l => /^\\s*AllowedIPs\\s*=/i.test(l) ? 'AllowedIPs = ' + allowed : l));
       await fsp.writeFile(s.confPath, conf, { mode: 0o600 });
       await run('wg', ['set', s.name, 'peer', pub, 'allowed-ips', allowed]);
       const state = readState(stateFile); state[s.name] ||= {}; state[s.name][pub] ||= {};
-      const label = String(body.name || '').trim().replace(/[\\r\\n]/g, ' ').slice(0, 64);
+      const label = String(body.name || '').trim().replace(/[\r\n]/g, ' ').slice(0, 64);
       if (label) state[s.name][pub].name = label;
       await saveState(stateFile, state);
       return { ok: true };
