@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Plus, QrCode, Trash2, RefreshCw, Download, Copy } from 'lucide-react';
-import { api, post, errorMessage } from '@/lib/api';
+import { Plus, QrCode, Trash2, RefreshCw, Download } from 'lucide-react';
+import { api, post } from '@/lib/api';
 import { t } from '@/i18n';
 import { notify } from '@/lib/notify';
 import { openDialog, useClosable, confirm } from '@/components/dialogs';
@@ -72,7 +72,7 @@ function HoneyPeerDialog({ iface, close }: { iface: string; close: () => void })
         </form>
         {newPeer && <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[160px_1fr]">
           <div className="flex flex-col items-center gap-2"><img className="size-36 bg-white p-2" src={qrHref(newPeer.publicKey)} alt={t('WireGuard QR code for {name}', { name: newPeer.name })} /><span className="text-xs text-muted-foreground">{newPeer.address}</span></div>
-          <div className="grid content-start gap-2"><div className="font-medium">{t('Scan this QR in the Router WireGuard client')}</div><p className="text-xs text-muted-foreground">{t('The client private key is stored securely on the VPS so this QR/config can be reopened later.')}</p><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" asChild><a href={configHref(newPeer.publicKey)} download={newPeer.name + '.conf'}><Download />{t('Download .conf')}</a></Button><CopyButton text={newPeer.config}><Copy />{t('Copy config')}</CopyButton></div></div>
+          <div className="grid content-start gap-2"><div className="font-medium">{t('Scan this QR in the Router WireGuard client')}</div><p className="text-xs text-muted-foreground">{t('The client private key is stored securely on the VPS so this QR/config can be reopened later.')}</p><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" asChild><a href={configHref(newPeer.publicKey)} download={newPeer.name + '.conf'}><Download />{t('Download .conf')}</a></Button><CopyButton value={newPeer.config} label={t('Copy config')} showLabel /></div></div>
         </div>}
         <div className="grid gap-2">
           <div className="flex items-center"><h3 className="font-semibold">{t('Peers')} ({data?.peers.length ?? '…'})</h3><span className="flex-1" /><Button variant="ghost" size="sm" onClick={() => void load()}><RefreshCw />{t('Refresh')}</Button></div>
