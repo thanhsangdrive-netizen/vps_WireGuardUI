@@ -17,7 +17,7 @@ The routing compose file uses host networking so ip rule and iptables modify the
 
 ## Profile workflow
 
-1. Create the WireGuard interface and peer for the router. The peer must have 0.0.0.0/0 in its AllowedIPs so it can carry internet-bound traffic.
+1. Create the WireGuard interface and peer for the router. Set the interface Table option to off (so wg-quick does not install a default route in the main table). The router peer must have 0.0.0.0/0 in its AllowedIPs so it can carry internet-bound traffic.
 2. In Docker Routing, create a profile and choose that WireGuard interface.
 3. Assign a unique IPv4 subnet, gateway, bridge, Docker network and routing table.
 4. Press Setup Firewall/Routing. This creates/validates the Docker bridge network, adds a default route only to the profile's table, adds a source-based ip rule, forwarding and masquerade rules.
