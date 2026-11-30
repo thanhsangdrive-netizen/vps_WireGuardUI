@@ -28,7 +28,7 @@ test('Honey peer AllowedIPs edits update the persistent config even with indenta
   const conf = '[Interface]\nAddress = 10.78.177.1/24\n\n[Peer]\nPublicKey = router-key\n  AllowedIPs = 10.78.177.2/32\n';
   const updated = updatePeerAllowedIps(conf, 'router-key', '10.78.177.2/32, 192.168.177.0/24');
   assert.ok(updated.includes('AllowedIPs = 10.78.177.2/32, 192.168.177.0/24'));
-  assert.ok(!updated.includes('  AllowedIPs = 10.78.177.2/32\\n'));
+  assert.ok(!updated.includes('  AllowedIPs = 10.78.177.2/32\n'));
 });
 
 test('peer block removal leaves other peers untouched', () => {
