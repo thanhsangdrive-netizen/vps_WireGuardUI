@@ -50,7 +50,7 @@ function HoneyPeerDialog({ iface, close }: { iface: string; close: () => void })
     finally { setBusy(false); }
   };
   const remove = async (p: Peer) => {
-    if (!await confirm(t('Remove peer {name}? This disconnects its Router.', { name: p.name }))) return;
+    if (!await confirm({ title: t('Remove peer {name}?', { name: p.name }), message: t('This disconnects its Router.'), confirmLabel: t('Remove'), danger: true })) return;
     setBusy(true);
     try { await api(endpoint, { method: 'DELETE', body: { publicKey: p.publicKey } }); if (qrKey === p.publicKey) setQrKey(''); await load(); notify.success(t('Peer removed')); }
     catch (e) { notify.error(e); }
