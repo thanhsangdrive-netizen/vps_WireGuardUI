@@ -53,7 +53,7 @@ function validateProfile(b) {
   if (!/^[a-zA-Z0-9_.-]{1,15}$/.test(v.bridgeName)) throw new HttpError(400, 'Bridge name must be 1–15 characters', { field: 'bridgeName' });
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(v.networkName)) throw new HttpError(400, 'Docker network name is invalid', { field: 'networkName' });
   if (!Number.isInteger(v.table) || v.table < 1 || v.table > 32766) throw new HttpError(400, 'Routing table must be 1–32766', { field: 'table' });
-  if (!Number.isInteger(v.priority) || v.priority < 1 || v.priority > 32765) throw new HttpError(400, 'Rule priority must be 1–32765', { field: 'priority' });
+  if (!Number.isInteger(v.priority) || v.priority < 1 || v.priority > 32764) throw new HttpError(400, 'Rule priority must be 1–32765', { field: 'priority' });
   v.subnet = v.subnet.cidr;
   return v;
 }
@@ -124,14 +124,19 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     try {
       await ensureNetwork(p);
       const rules = await run('ip', ['rule', 'show']);
-      const same = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
-      const conflict = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && !same);
-      if (conflict) throw new HttpError(409, 'ip rule priority ' + p.priority + ' is already in use');
+      const lines = rules.split('\n');
+      const same = lines.some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
+      const guardPriority = p.priority + 1;
+      const guardSame = lines.some((line) => line.trim().startsWith(guardPriority + ':') && line.includes('from ' + p.subnet) && line.includes('unreachable'));
+      const conflict = lines.some((line) => line.trim().startsWith(p.priority + ':') && !same)
+        || lines.some((line) => line.trim().startsWith(guardPriority + ':') && !guardSame);
+      if (conflict) throw new HttpError(409, 'Routing rule priorities ' + p.priority + ' and ' + guardPriority + ' must be unused');
       const tableRoutes = await run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => '');
       const routeConflict = tableRoutes.split('\n').filter(Boolean).some((line) => !line.startsWith('default dev ' + p.interfaceName));
       if (routeConflict) throw new HttpError(409, 'Routing table ' + p.table + ' already contains routes; choose an unused table ID');
       await run('ip', ['route', 'replace', 'default', 'dev', p.interfaceName, 'table', String(p.table)]);
       if (!same) await run('ip', ['rule', 'add', 'priority', String(p.priority), 'from', p.subnet, 'table', String(p.table)]);
+      if (!guardSame) await run('ip', ['rule', 'add', 'priority', String(guardPriority), 'from', p.subnet, 'unreachable']);
       // Docker's DOCKER-USER chain runs before FORWARD; install the profile rules there too.
       await ensureDockerUserRule(['-C', 'DOCKER-USER', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT']);
       await ensureDockerUserRule(['-C', 'DOCKER-USER', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']);
@@ -153,7 +158,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     list: () => profiles.map((p) => Object.assign({}, p)),
     async create(body) {
       const v = validateProfile(body);
-      if (profiles.some((p) => p.subnet === v.subnet || p.table === v.table || p.priority === v.priority || p.bridgeName === v.bridgeName || p.networkName === v.networkName))
+      if (profiles.some((p) => p.subnet === v.subnet || p.table === v.table || p.priority === v.priority || p.priority + 1 === v.priority || p.priority === v.priority + 1 || p.priority + 1 === v.priority + 1 || p.bridgeName === v.bridgeName || p.networkName === v.networkName))
         throw new HttpError(409, 'Subnet, table, priority, bridge or Docker network is already assigned');
       if (!vpn.ifaces().some((i) => i.iface === v.interfaceName)) throw new HttpError(400, 'WireGuard interface does not exist', { field: 'interfaceName' });
       const overlap = vpn.ifaces().find((i) => i.address && ip.cidrsOverlap(i.address, v.subnet));
