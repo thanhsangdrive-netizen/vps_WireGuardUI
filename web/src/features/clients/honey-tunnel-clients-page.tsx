@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowDownToLine, ArrowLeft, Plus, QrCode, RefreshCw, Settings2, Users } from 'lucide-react';
 import { t } from '@/i18n';
 import { useApiQuery } from '@/lib/query';
@@ -27,8 +27,8 @@ type HoneyTunnel = {
   peers: HoneyPeer[];
 };
 
-function peerOnline(p: HoneyPeer) {
-  return p.latestHandshake > 0 && Date.now() / 1000 - p.latestHandshake < 180;
+function peerOnline(p: HoneyPeer, now = Date.now()) {
+  return p.latestHandshake > 0 && now / 1000 - p.latestHandshake < 180;
 }
 function shortKey(key: string) {
   return key.length > 18 ? key.slice(0, 9) + '…' + key.slice(-6) : key;
@@ -39,16 +39,21 @@ export default function HoneyTunnelClientsPage({ iface }: { iface: string }) {
   const query = useApiQuery<HoneyTunnel>(path, { refetchInterval: () => (document.hidden ? false : 5000) });
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
   const data = query.data;
   const peers = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (data?.peers || []).filter((p) => {
-      const online = peerOnline(p);
+      const online = peerOnline(p, clock);
       if (filter === 'online' && !online) return false;
       if (filter === 'offline' && online) return false;
       return !q || [p.name, p.publicKey, p.allowedIps, p.clientAddress].some((v) => String(v || '').toLowerCase().includes(q));
     }).sort((a, b) => a.name.localeCompare(b.name));
-  }, [data, search, filter]);
+  }, [data, search, filter, clock]);
 
   const create = () => openHoneyPeerManager(iface);
   const manage = (p: HoneyPeer) => openHoneyPeerManager(iface, p.publicKey);
@@ -113,7 +118,7 @@ export default function HoneyTunnelClientsPage({ iface }: { iface: string }) {
               </thead>
               <tbody className="divide-y">
                 {peers.map((p) => {
-                  const online = peerOnline(p);
+                  const online = peerOnline(p, clock);
                   return (
                     <tr key={p.publicKey} data-peer={p.publicKey} className="hover:bg-muted/30">
                       <td className="max-w-64 px-4 py-3">
@@ -149,7 +154,7 @@ export default function HoneyTunnelClientsPage({ iface }: { iface: string }) {
           </div>
           <div className="divide-y lg:hidden">
             {peers.map((p) => {
-              const online = peerOnline(p);
+              const online = peerOnline(p, clock);
               return (
                 <div key={p.publicKey} className="grid gap-3 p-4" data-peer={p.publicKey}>
                   <div className="flex items-start gap-3">
