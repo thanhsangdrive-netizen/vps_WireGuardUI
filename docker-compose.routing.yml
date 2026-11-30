@@ -9,7 +9,7 @@ services:
     restart: unless-stopped
     network_mode: host
     environment:
-      WG_HOST: "\${WG_HOST:?Set WG_HOST to the VPS public IP or hostname}"
+      WG_HOST: "${WG_HOST:?Set WG_HOST to the VPS public IP or hostname}"
       WGUI_BIND: 0.0.0.0
       WGUI_PORT: "51821"
       WGUI_DATA_DIR: /var/lib/wireguard-ui
