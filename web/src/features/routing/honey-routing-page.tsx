@@ -66,6 +66,7 @@ export default function HoneyRoutingPage() {
         name: container.name, image: container.image, email: container.email, password: container.password, env, command,
       });
       await containers.refetch();
+      setContainer({ ...container, password: '' });
       notify.success(t('Docker container created on {network}', { network: active.networkName }));
     } catch (err) { notify.error(err); }
     finally { setBusy(null); }
