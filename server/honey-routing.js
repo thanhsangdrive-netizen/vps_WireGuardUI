@@ -132,8 +132,10 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
         || lines.some((line) => line.trim().startsWith(guardPriority + ':') && !guardSame);
       if (conflict) throw new HttpError(409, 'Routing rule priorities ' + p.priority + ' and ' + guardPriority + ' must be unused');
       const tableRoutes = await run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => '');
-      const routeConflict = tableRoutes.split('\n').filter(Boolean).some((line) => !line.startsWith('default dev ' + p.interfaceName));
-      if (routeConflict) throw new HttpError(409, 'Routing table ' + p.table + ' already contains routes; choose an unused table ID');
+      const localRoute = p.subnet + ' dev ' + p.bridgeName;
+      const routeConflict = tableRoutes.split('\n').filter(Boolean).some((line) => !line.startsWith(localRoute) && !line.startsWith('default dev ' + p.interfaceName));
+      if (routeConflict) throw new HttpError(409, 'Routing table ' + p.table + ' already contains unrelated routes; choose an unused table ID');
+      await run('ip', ['route', 'replace', p.subnet, 'dev', p.bridgeName, 'table', String(p.table)]);
       await run('ip', ['route', 'replace', 'default', 'dev', p.interfaceName, 'table', String(p.table)]);
       if (!same) await run('ip', ['rule', 'add', 'priority', String(p.priority), 'from', p.subnet, 'table', String(p.table)]);
       if (!guardSame) await run('ip', ['rule', 'add', 'priority', String(guardPriority), 'from', p.subnet, 'unreachable']);
