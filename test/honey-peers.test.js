@@ -19,7 +19,7 @@ test('Honey address parser rejects missing and too-small subnets', () => {
 
 test('peer block update targets the matching public key and preserves other peers', () => {
   const conf = '[Interface]\nPrivateKey = server\nAddress = 10.78.177.1/24\n\n[Peer]\nPublicKey = first-key\nAllowedIPs = 10.78.177.2/32\n\n[Peer]\nPublicKey = second-key\nAllowedIPs = 10.78.177.3/32\n';
-  const updated = replacePeerBlock(conf, 'second-key', lines => lines.map(line => /^AllowedIPs\\s*=/.test(line) ? 'AllowedIPs = 10.78.177.3/32, 192.168.177.0/24' : line));
+  const updated = replacePeerBlock(conf, 'second-key', lines => lines.map(line => line.startsWith('AllowedIPs =') ? 'AllowedIPs = 10.78.177.3/32, 192.168.177.0/24' : line));
   assert.match(updated, /PublicKey = first-key[\\s\\S]*AllowedIPs = 10.78.177.2\/32/);
   assert.match(updated, /PublicKey = second-key[\\s\\S]*192\.168\.177\.0\/24/);
 });
