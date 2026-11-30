@@ -114,7 +114,7 @@ export default function HoneyRoutingPage() {
       <Card className="gap-4 p-5 shadow-card">
         <div className="flex items-center gap-3">
           <span className="grid size-9 place-items-center rounded-lg border bg-muted/50"><ShieldCheck className="size-4" /></span>
-          <div><h2 className="font-semibold">{t('2. Setup firewall and routing')}</h2><p className="text-sm text-muted-foreground">{t('Creates the Docker bridge, source policy route, forwarding and NAT rules. Safe to run again.')}</p></div>
+          <div><h2 className="font-semibold">{t('2. Setup firewall and routing')}</h2><p className="text-sm text-muted-foreground">{t('Creates the Docker bridge and policy routes, forwarding and NAT rules, with a guard against falling back to the VPS WAN. Safe to run again.')}</p></div>
         </div>
         <p className="rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-muted-foreground">{t('Before setup: set Table=off on the WireGuard interface and ensure its router peer AllowedIPs includes 0.0.0.0/0. This keeps wg-quick from changing the main routing table.')}</p>
         {!profiles.length ? <p className="text-sm text-muted-foreground">{t('Create a profile first.')}</p> : (
