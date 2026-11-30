@@ -1,0 +1,1 @@
+import{r as e}from"./rolldown-runtime-BLXQ4ufn.js";import{Ct as t}from"./common-Dh-sGLwU.js";var n=e(t(),1),r=(0,n.createContext)(null);function i(){let e=(0,n.useContext)(r);if(!e)throw Error(`useApp() outside the signed-in app`);return e}var a=()=>(0,n.useContext)(r);export{i as n,a as r,r as t};

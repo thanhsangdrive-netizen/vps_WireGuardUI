@@ -1,7 +1,7 @@
 // Sidebar entries and their keyboard shortcuts ("g" then a letter).
 
 import {
-  LayoutDashboard, Users, Network, ChartNoAxesColumn, Radar, Settings, Boxes, Waypoints, type LucideIcon,
+  LayoutDashboard, Users, Network, ChartNoAxesColumn, Radar, Settings, Boxes, Waypoints, Route, ShieldCheck, type LucideIcon,
 } from 'lucide-react';
 import { t } from '@/i18n';
 
@@ -34,11 +34,15 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { key: 'analytics', label: t('Analytics'), icon: ChartNoAxesColumn, href: '#/analytics', keys: 'g a' },
       { key: 'monitor', label: t('Monitoring'), icon: Radar, href: '#/monitor', keys: 'g l' },
+      { key: 'watchdog', label: t('VPS Watchdog'), icon: ShieldCheck, href: '#/watchdog', keys: 'g w' },
     ],
   },
   {
     label: t('Administration'),
-    items: [{ key: 'settings', label: t('Settings'), icon: Settings, href: '#/settings', keys: 'g s' }],
+    items: [
+      { key: 'routing', label: t('Docker Routing'), icon: Route, href: '#/routing', keys: 'g r' },
+      { key: 'settings', label: t('Settings'), icon: Settings, href: '#/settings', keys: 'g s' },
+    ],
   },
 ];
 

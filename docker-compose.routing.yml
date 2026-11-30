@@ -1,0 +1,23 @@
+# Host-network deployment required for source-policy routing on the VPS.
+# Set WG_HOST in .env, then run:
+#   docker compose -f docker-compose.routing.yml up -d --build
+# This grants the authenticated UI access to the Docker daemon socket (root-equivalent).
+services:
+  wireguard-ui:
+    build: .
+    container_name: wireguard-ui
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      WG_HOST: "${WG_HOST:?Set WG_HOST to the VPS public IP or hostname}"
+      WGUI_BIND: 0.0.0.0
+      WGUI_PORT: "51821"
+      WGUI_DATA_DIR: /var/lib/wireguard-ui
+      WGUI_WG_DIR: /etc/wireguard
+      WGUI_SERVICE_MODE: wg-quick
+    volumes:
+      - ./data:/var/lib/wireguard-ui
+      - ./wireguard:/etc/wireguard
+      - /var/run/docker.sock:/var/run/docker.sock
+    cap_add:
+      - NET_ADMIN

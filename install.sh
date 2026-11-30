@@ -417,6 +417,12 @@ else
   SRC="$TMP/src"
   [[ -f "$SRC/server/index.js" ]] || die "The downloaded archive does not contain WireGuard UI."
 fi
+# Build current React sources before installing, so new pages and routes are served.
+if [[ -d "$SRC/web" && -f "$SRC/web/package-lock.json" ]]; then
+  step "Building the web UI"
+  "$INSTALL_DIR/node/bin/npm" --prefix "$SRC/web" ci --no-audit --no-fund || die "Could not install web build dependencies."
+  "$INSTALL_DIR/node/bin/npm" --prefix "$SRC/web" run build || die "Could not build the web UI."
+fi
 app_version() { grep -s -m1 '"version"' "$1/package.json" | sed -E 's/.*"([0-9][^"]*)".*/\1/' || true; }
 app_commit() { grep -s -m1 '"commit"' "$1/server/build.json" | sed -nE 's/.*"commit": *"([0-9a-f]{7,40})".*/\1/p' || true; }
 PREV_VERSION="$(app_version "$INSTALL_DIR/app")"

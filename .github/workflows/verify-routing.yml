@@ -1,0 +1,24 @@
+name: Verify routing feature
+
+on:
+  push:
+    branches:
+      - feature/vps-watchdog-dashboard
+  pull_request:
+    branches:
+      - feature/vps-watchdog-dashboard
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run backend tests
+        run: npm test
+      - name: Install web dependencies
+        run: npm --prefix web ci --no-audit --no-fund
+      - name: Build frontend
+        run: npm run build:web

@@ -5,6 +5,7 @@ export default {
   'Manage': 'Quản lý',
   'Insights': 'Phân tích',
   'Administration': 'Quản trị',
+  'VPS Watchdog': 'Giám sát VPS',
   'Red': 'Đỏ',
   'Amber': 'Hổ phách',
   'Pink': 'Hồng',

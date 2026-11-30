@@ -12,6 +12,7 @@ const { createMetrics } = require('./metrics');
 const connect = require('./connect');
 const { exitOnline } = require('./exit');
 const wgLib = require('./wireguard');
+const { registerHoneyRoutingRoutes } = require('./honey-routing');
 const { MIN, HOUR, DAY } = require('./store');
 
 const RANGES = {
@@ -36,6 +37,7 @@ function fileSlug(name, id) {
 function registerRoutes(router, { config, store, vpn, collector, updater = null, monitor = null, log = console }) {
   const guard = auth.createLoginGuard();
   const sso = createSso({ store, config, log });
+  registerHoneyRoutingRoutes(router, { config, vpn, store, log });
 
   async function applySafe(opts) {
     try {

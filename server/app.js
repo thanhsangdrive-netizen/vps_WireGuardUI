@@ -5,6 +5,7 @@ const { HttpError, json, readJson, parseCookies, createRouter, createStatic, cli
 const auth = require('./auth');
 const { registerRoutes } = require('./routes');
 const { registerMonitorRoutes } = require('./routes-monitor');
+const { registerWatchdogRoutes } = require('./watchdog');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 
@@ -12,6 +13,7 @@ function createApp({ config, store, vpn, collector, updater = null, monitor = nu
   const router = createRouter();
   registerRoutes(router, { config, store, vpn, collector, updater, monitor, log });
   if (monitor) registerMonitorRoutes(router, { store, monitor });
+  registerWatchdogRoutes(router);
   const serveStatic = createStatic(PUBLIC_DIR);
 
   function currentUser(req) {

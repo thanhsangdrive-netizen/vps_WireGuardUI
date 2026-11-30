@@ -30,6 +30,8 @@ const NetworkMap = lazy(() => import('@/features/networks/map-page'));
 const NetworkDetail = lazy(() => import('@/features/networks/network-page'));
 const Monitor = lazy(() => import('@/features/monitor/monitor-page'));
 const Settings = lazy(() => import('@/features/settings/settings-page'));
+const HoneyRouting = lazy(() => import('@/features/routing/honey-routing-page'));
+const Watchdog = lazy(() => import('@/features/watchdog/watchdog-page'));
 
 export const ROUTES: Route[] = [
   { re: /^\/dashboard$/, page: Dashboard, nav: 'dashboard' },
@@ -47,6 +49,8 @@ export const ROUTES: Route[] = [
     redirect: (q) => `#/monitor?tab=${q.tab === 'log' ? 'log' : 'connections'}${q.client ? `&client=${encodeURIComponent(q.client)}` : ''}${q.type ? `&type=${encodeURIComponent(q.type)}` : ''}`,
   },
   { re: /^\/monitor$/, page: Monitor, nav: 'monitor' },
+  { re: /^\/routing$/, page: HoneyRouting, nav: 'routing' },
+  { re: /^\/watchdog$/, page: Watchdog, nav: 'watchdog' },
   {
     re: /^\/settings$/, page: Settings, nav: 'settings',
     // Networks used to live under Settings → Interfaces: keep old links working
