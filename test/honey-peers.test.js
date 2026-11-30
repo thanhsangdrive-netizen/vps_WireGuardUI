@@ -25,7 +25,7 @@ test('peer block update targets the matching public key and preserves other peer
 });
 
 test('Honey peer AllowedIPs edits update the persistent config even with indentation', () => {
-  const conf = '[Interface]\\nAddress = 10.78.177.1/24\\n\\n[Peer]\\nPublicKey = router-key\\n  AllowedIPs = 10.78.177.2/32\\n';
+  const conf = '[Interface]\nAddress = 10.78.177.1/24\n\n[Peer]\nPublicKey = router-key\n  AllowedIPs = 10.78.177.2/32\n';
   const updated = updatePeerAllowedIps(conf, 'router-key', '10.78.177.2/32, 192.168.177.0/24');
   assert.ok(updated.includes('AllowedIPs = 10.78.177.2/32, 192.168.177.0/24'));
   assert.ok(!updated.includes('  AllowedIPs = 10.78.177.2/32\\n'));
