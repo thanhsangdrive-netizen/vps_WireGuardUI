@@ -398,6 +398,9 @@ if [[ $NODE_OK -eq 0 ]]; then
   fi
 fi
 
+# npm lifecycle scripts use `#!/usr/bin/env node`; expose the private Node runtime.
+export PATH="$INSTALL_DIR/node/bin:$PATH"
+
 # -------------------------------------------------------------------- app
 step "Installing WireGuard UI"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo "")"
