@@ -115,8 +115,22 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     if (config.mock) throw new HttpError(409, 'Routing setup is disabled in demo/mock mode');
     if (!fs.existsSync('/sys/class/net/' + p.interfaceName)) throw new HttpError(409, 'WireGuard interface ' + p.interfaceName + ' is not up');
     const iface = vpn.ifaces().find((x) => x.iface === p.interfaceName);
-    const settings = iface && vpn.publicSettings(iface.id);
-    if (!settings || String(settings.table || '').toLowerCase() !== 'off') throw new HttpError(409, 'Set the WireGuard interface Table option to off before policy-routing setup; this prevents wg-quick from changing the main routing table');
+    let tableSetting = '';
+    if (iface) {
+      const settings = vpn.publicSettings(iface.id);
+      tableSetting = String(settings.table || '').toLowerCase();
+    } else {
+      // Standalone wg-honey interfaces are provisioned outside the app's DB.
+      // Inspect their existing wg-quick config; never rewrite or restart it here.
+      const confPath = path.join(config.wgDir || '/etc/wireguard', p.interfaceName + '.conf');
+      if (!fs.existsSync(confPath)) throw new HttpError(409, 'WireGuard interface config not found: ' + confPath);
+      const text = fs.readFileSync(confPath, 'utf8');
+      const match = /^\\s*Table\\s*=\\s*([^\\r\\n]+)/im.exec(text);
+      tableSetting = String(match?.[1] || '').trim().toLowerCase();
+      const addr = /^\\s*Address\\s*=\\s*([^\\r\\n]+)/im.exec(text)?.[1] || '';
+      if (addr.split(',').some(a => ip.cidrsOverlap(a.trim(), p.subnet))) throw new HttpError(409, 'Docker subnet overlaps WireGuard network ' + p.interfaceName + ' (' + addr + ')');
+    }
+    if (tableSetting !== 'off') throw new HttpError(409, 'Set Table=off in ' + p.interfaceName + '.conf before policy-routing setup; this prevents wg-quick from changing the main routing table');
     let allowed = '';
     try { allowed = await run('wg', ['show', p.interfaceName, 'allowed-ips']); } catch (e) { throw new HttpError(409, 'Cannot inspect WireGuard peer AllowedIPs: ' + e.message); }
     if (!allowed.split(/[ \t]+/).includes('0.0.0.0/0')) throw new HttpError(409, 'The WireGuard peer must include 0.0.0.0/0 in AllowedIPs to carry internet traffic through this router');
@@ -162,7 +176,13 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       const v = validateProfile(body);
       if (profiles.some((p) => p.subnet === v.subnet || p.table === v.table || p.priority === v.priority || p.priority + 1 === v.priority || p.priority === v.priority + 1 || p.bridgeName === v.bridgeName || p.networkName === v.networkName))
         throw new HttpError(409, 'Subnet, table, priority, bridge or Docker network is already assigned');
-      if (!vpn.ifaces().some((i) => i.iface === v.interfaceName)) throw new HttpError(400, 'WireGuard interface does not exist', { field: 'interfaceName' });
+      const managed = vpn.ifaces().some((i) => i.iface === v.interfaceName);
+      const exists = managed || fs.existsSync('/sys/class/net/' + v.interfaceName);
+      if (!exists) throw new HttpError(400, 'WireGuard interface does not exist or is not up', { field: 'interfaceName' });
+      if (!managed) {
+        try { await run('wg', ['show', v.interfaceName]); }
+        catch { throw new HttpError(400, 'Selected system interface is not a WireGuard tunnel', { field: 'interfaceName' }); }
+      }
       const overlap = vpn.ifaces().find((i) => i.address && ip.cidrsOverlap(i.address, v.subnet));
       if (overlap) throw new HttpError(409, 'Docker subnet overlaps WireGuard network ' + overlap.iface + ' (' + overlap.address + ')');
       const p = Object.assign({ id: randomUUID(), configured: false, setupAt: null, lastError: null, createdAt: Date.now() }, v);

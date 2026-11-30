@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import type { PageProps } from '@/app/routes';
 import { ArrowRightLeft, CheckCircle2, Container, Network, Play, RefreshCw, ShieldCheck } from 'lucide-react';
 import { t } from '@/i18n';
 import { useApiQuery, refreshAll } from '@/lib/query';
@@ -9,7 +10,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-type Iface = { id: number; iface: string; address?: string; up?: boolean };
+type Iface = { id?: number; iface: string; address?: string; up?: boolean };
 type Profile = {
   id: string; name: string; interfaceName: string; subnet: string; gateway: string;
   bridgeName: string; networkName: string; table: number; priority: number;
@@ -17,12 +18,27 @@ type Profile = {
 };
 type Container = { ID?: string; Names?: string; Image?: string; Status?: string };
 
-export default function HoneyRoutingPage() {
+export default function HoneyRoutingPage({ query }: PageProps) {
   const data = useApiQuery<{ profiles: Profile[]; host: { linux: boolean; mock: boolean; dockerSocket: boolean } }>('/api/honey-routing');
   const ifaces = useApiQuery<Iface[]>('/api/interfaces');
-  const [profile, setProfile] = useState({
-    name: 'Honey-R3', interfaceName: '', subnet: '172.30.173.0/24', gateway: '172.30.173.1',
-    bridgeName: 'br-honey-r3', networkName: 'honey-r3', table: '173',
+  const watchdog = useApiQuery<{ interfaces: { name: string }[] }>('/api/watchdog/status');
+  const availableIfaces: Iface[] = Array.from(new Map([
+    ...(ifaces.data || []),
+    ...(watchdog.data?.interfaces || []).map((x) => ({ iface: x.name })),
+  ].map((x) => [x.iface, x])).values());
+  const [profile, setProfile] = useState(() => {
+    const interfaceName = String(query.iface || '');
+    const match = /r(\\d+)$/i.exec(interfaceName);
+    const routerNo = match ? Math.max(1, Math.min(250, Number(match[1]))) : 173;
+    return {
+      name: interfaceName ? 'Honey-R' + routerNo : 'Honey-R3',
+      interfaceName,
+      subnet: '172.30.' + routerNo + '.0/24',
+      gateway: '172.30.' + routerNo + '.1',
+      bridgeName: 'br-honey-r' + routerNo,
+      networkName: 'honey-r' + routerNo,
+      table: String(20000 + routerNo),
+    };
   });
   const [busy, setBusy] = useState<string | null>(null);
   const [selected, setSelected] = useState('');
@@ -99,7 +115,7 @@ export default function HoneyRoutingPage() {
           <label className="grid gap-1.5 text-sm"><span className="font-medium">{t('WireGuard interface')}</span>
             <select className="h-9 rounded-md border bg-background px-3 text-sm" value={profile.interfaceName} onChange={(e) => setProfile({ ...profile, interfaceName: e.target.value })} required>
               <option value="">{t('Select interface')}</option>
-              {(ifaces.data || []).map((i) => <option key={i.id} value={i.iface}>{i.iface} {i.address ? '(' + i.address + ')' : ''}</option>)}
+              {availableIfaces.map((i) => <option key={i.iface} value={i.iface}>{i.iface} {i.address ? '(' + i.address + ')' : ''}</option>)}
             </select>
           </label>
           {field(t('Docker subnet (IPv4 CIDR)'), profile.subnet, (v) => setProfile({ ...profile, subnet: v }))}

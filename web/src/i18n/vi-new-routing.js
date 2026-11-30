@@ -1,5 +1,6 @@
 // Vietnamese strings for Docker per-router routing.
 export default {
+  'Docker routing': 'Điều hướng Docker',
   'Docker Routing': 'Điều hướng Docker',
   'Create a routing profile for each WireGuard router, apply firewall rules, then attach Docker containers to its network.': 'Tạo profile điều hướng cho từng router WireGuard, áp dụng firewall rồi gắn container Docker vào mạng tương ứng.',
   'Host integration requirements': 'Yêu cầu tích hợp với máy chủ',
