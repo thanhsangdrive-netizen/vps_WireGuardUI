@@ -14,7 +14,7 @@ umask 022
 
 # --- Where to download the app from when the script does not sit in the project folder
 # (curl | bash, or the copy in /opt/wireguard-ui). Set WGUI_TARBALL to install from a fork.
-WGUI_TARBALL="${WGUI_TARBALL:-https://github.com/theweakestharrison/WireGuardUI/archive/refs/heads/main.tar.gz}"
+WGUI_TARBALL="${WGUI_TARBALL:-https://github.com/thanhsangdrive-netizen/vps_WireGuardUI/archive/refs/heads/main.tar.gz}"
 
 INSTALL_DIR="/opt/wireguard-ui"
 DATA_DIR="/var/lib/wireguard-ui"
