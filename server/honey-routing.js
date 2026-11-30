@@ -104,6 +104,9 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
   async function setup(p) {
     if (config.mock) throw new HttpError(409, 'Routing setup is disabled in demo/mock mode');
     if (!fs.existsSync('/sys/class/net/' + p.interfaceName)) throw new HttpError(409, 'WireGuard interface ' + p.interfaceName + ' is not up');
+    const iface = vpn.ifaces().find((x) => x.iface === p.interfaceName);
+    const settings = iface && vpn.publicSettings(iface.id);
+    if (!settings || String(settings.table || '').toLowerCase() !== 'off') throw new HttpError(409, 'Set the WireGuard interface Table option to off before policy-routing setup; this prevents wg-quick from changing the main routing table');
     let allowed = '';
     try { allowed = await run('wg', ['show', p.interfaceName, 'allowed-ips']); } catch (e) { throw new HttpError(409, 'Cannot inspect WireGuard peer AllowedIPs: ' + e.message); }
     if (!allowed.split(/[ \t]+/).includes('0.0.0.0/0')) throw new HttpError(409, 'The WireGuard peer must include 0.0.0.0/0 in AllowedIPs to carry internet traffic through this router');
