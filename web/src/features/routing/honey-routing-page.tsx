@@ -28,7 +28,7 @@ export default function HoneyRoutingPage() {
   const [selected, setSelected] = useState('');
   const [container, setContainer] = useState({ name: 'honey-r3', image: 'honeygain/honeygain', email: '', password: '', env: '', command: '[]' });
   const profiles = data.data?.profiles || [];
-  const active = profiles.find((p) => p.id === selected) || profiles.find((p) => p.configured) || profiles[0];
+  const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
   const containers = useApiQuery<Container[]>(active ? '/api/honey-routing/profiles/' + active.id + '/containers' : null, { enabled: !!active?.configured, refetchInterval: 10000 });
 
   const createProfile = async (e: FormEvent) => {
