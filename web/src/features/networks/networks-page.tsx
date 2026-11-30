@@ -18,6 +18,7 @@ import { ErrorState, Page, PageHeader } from '@/components/common';
 import { openClientForm } from '@/features/clients/client-form';
 import { NetworkTabs, Rates, RunningBadge, Tag, ifaceStatus, networkStats, splitList, tunnelMode, useInterfaces } from './lib';
 import { openAddNetwork, pickAndImport } from './dialogs';
+import { openHoneyPeerManager } from './honey-peer-manager';
 
 export default function NetworksPage({ query }: PageProps) {
   const app = useApp();
@@ -139,6 +140,10 @@ function SystemInterfaceCard({ iface }: {
             </div>
           </div>
         ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t bg-muted/30 px-4 py-3">
+        <Button variant="outline" size="sm" onClick={() => openHoneyPeerManager(iface.name)}><Users />{t('Manage Router clients')}</Button>
+        <Button variant="outline" size="sm" asChild><a href={`#/routing?iface=${encodeURIComponent(iface.name)}`}><Network />{t('Docker routing')}</a></Button>
       </div>
     </Card>
   );
