@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { PageProps } from '@/app/routes';
 import {
-  Activity, AlertTriangle, Box, Container, Cpu, Database, FileText, HardDrive, Image as ImageIcon,
+  Activity, AlertTriangle, Container, Cpu, Database, FileText, HardDrive, Image as ImageIcon,
   Network, Play, RefreshCw, RotateCw, Search, Server, Square, Trash2, 
 } from 'lucide-react';
 import { t } from '@/i18n';
