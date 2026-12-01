@@ -57,6 +57,10 @@ function validateProfile(b) {
   v.subnet = v.subnet.cidr;
   return v;
 }
+function isDeletableHoneyInterface(name) {
+  return /^wg-honey-r[1-9][0-9]{0,2}$/.test(String(name || ''));
+}
+
 function createHoneyRouting({ config, vpn, store, log = console }) {
   const file = path.join(config.dataDir, 'honey-routing.json');
   let profiles = [];
@@ -170,8 +174,122 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       throw err;
     }
   }
+  async function removeProfile(id, { removeContainers = false } = {}) {
+    const p = getProfile(id);
+    const label = 'com.vps.wgui.routing-profile=' + p.id;
+    const rawIds = await docker(['ps', '-a', '--filter', 'label=' + label, '--format', '{{.ID}}']);
+    const ids = rawIds ? rawIds.split(/\\r?\\n/).filter(Boolean) : [];
+    if (ids.length && !removeContainers) {
+      throw new HttpError(409, 'This routing profile has Docker containers attached. Confirm removal of its containers first.', { containers: ids.length });
+    }
+    if (ids.length) await docker(['rm', '-f'].concat(ids), 120000);
+
+    async function removeIptablesRule(args) {
+      const check = args.slice();
+      const del = args.slice();
+      const index = check.indexOf('-C');
+      if (index >= 0) del[index] = '-D';
+      for (let i = 0; i < 32; i++) {
+        try { await run('iptables', ['-w'].concat(check)); }
+        catch { break; }
+        try { await run('iptables', ['-w'].concat(del)); }
+        catch { break; }
+      }
+    }
+    const rules = [
+      ['-C', 'DOCKER-USER', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT'],
+      ['-C', 'DOCKER-USER', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT'],
+      ['-C', 'FORWARD', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT'],
+      ['-C', 'FORWARD', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT'],
+      ['-t', 'nat', '-C', 'POSTROUTING', '-s', p.subnet, '-o', p.interfaceName, '-j', 'MASQUERADE'],
+    ];
+    for (const rule of rules) await removeIptablesRule(rule);
+
+    await run('ip', ['rule', 'del', 'priority', String(p.priority), 'from', p.subnet, 'table', String(p.table)]).catch(() => {});
+    await run('ip', ['rule', 'del', 'priority', String(p.priority + 1), 'from', p.subnet, 'unreachable']).catch(() => {});
+    await run('ip', ['route', 'del', p.subnet, 'dev', p.bridgeName, 'table', String(p.table)]).catch(() => {});
+    await run('ip', ['route', 'del', 'default', 'dev', p.interfaceName, 'table', String(p.table)]).catch(() => {});
+
+    let networkExists = false;
+    try { await docker(['network', 'inspect', p.networkName]); networkExists = true; }
+    catch (e) {
+      if (!/No such network|network .* not found/i.test(e.message)) {
+        try { await docker(['info', '--format', '{{.ServerVersion}}']); } catch { throw e; }
+      }
+    }
+    if (networkExists) {
+      try { await docker(['network', 'rm', p.networkName]); }
+      catch (e) {
+        if (!/not found|No such network/i.test(e.message)) throw e;
+      }
+    }
+    profiles = profiles.filter((x) => x.id !== p.id);
+    await save();
+    if (store && store.addEvent) store.addEvent('routing', 'Docker routing profile "' + p.name + '" and its host rules removed');
+    return { ok: true, profileId: p.id, removedContainers: ids.length, networkName: p.networkName };
+  }
+
+  async function systemInterfaces() {
+    const upText = await run('wg', ['show', 'interfaces']).catch(() => '');
+    const upNames = new Set(upText.split(/\\s+/).filter(Boolean));
+    let files = [];
+    try { files = await fsp.readdir(config.wgDir || '/etc/wireguard'); } catch {}
+    for (const fileName of files) if (fileName.endsWith('.conf')) upNames.add(fileName.slice(0, -5));
+    return Promise.all(Array.from(upNames).filter((name) => /^[a-zA-Z0-9_.-]{1,15}$/.test(name)).sort().map(async (name) => {
+      const related = profiles.filter((p) => p.interfaceName === name);
+      const configPath = path.join(config.wgDir || '/etc/wireguard', name + '.conf');
+      const configured = fs.existsSync(configPath);
+      let peerCount = null;
+      if (upNames.has(name) && fs.existsSync('/sys/class/net/' + name)) {
+        try {
+          const peers = await run('wg', ['show', name, 'peers']);
+          peerCount = peers ? peers.split(/\\r?\\n/).filter(Boolean).length : 0;
+        } catch {}
+      }
+      return {
+        name, up: fs.existsSync('/sys/class/net/' + name), configured,
+        managed: vpn.ifaces().some((x) => x.iface === name),
+        deletable: isDeletableHoneyInterface(name), profileCount: related.length,
+        profiles: related.map((p) => ({ id: p.id, name: p.name, networkName: p.networkName })),
+        peerCount,
+      };
+    }));
+  }
+
+  async function deleteHoneyInterface(name, { removeProfiles = false, removeContainers = false } = {}) {
+    if (!isDeletableHoneyInterface(name)) throw new HttpError(403, 'Only wg-honey-rN interfaces can be deleted here; wg0 and other interfaces are protected');
+    if (vpn.ifaces().some((x) => x.iface === name)) throw new HttpError(409, 'This interface is managed by WireGuard UI and cannot be deleted as a system Honey tunnel');
+    const confPath = path.join(config.wgDir || '/etc/wireguard', name + '.conf');
+    if (!fs.existsSync(confPath)) throw new HttpError(404, 'WireGuard config not found for ' + name);
+    const attached = profiles.filter((p) => p.interfaceName === name);
+    if (attached.length && !removeProfiles) throw new HttpError(409, 'Delete the routing profiles attached to this server first', { profiles: attached.map((p) => p.name) });
+    for (const p of attached) await removeProfile(p.id, { removeContainers });
+
+    const archiveDir = path.join(config.dataDir, 'wireguard-archive');
+    await fsp.mkdir(archiveDir, { recursive: true, mode: 0o700 });
+    const archivePath = path.join(archiveDir, name + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '.conf');
+    await fsp.copyFile(confPath, archivePath);
+    await fsp.chmod(archivePath, 0o600);
+
+    await run('systemctl', ['disable', '--now', 'wg-quick@' + name + '.service']).catch(() => {});
+    if (fs.existsSync('/sys/class/net/' + name)) {
+      await run('wg-quick', ['down', name]).catch(() => {});
+    }
+    if (fs.existsSync('/sys/class/net/' + name)) {
+      await run('ip', ['link', 'delete', 'dev', name]).catch(() => {});
+    }
+    if (fs.existsSync('/sys/class/net/' + name)) throw new HttpError(500, 'Could not stop/remove interface ' + name + '; its config was archived at ' + archivePath);
+    await fsp.rm(confPath, { force: true });
+    if (store && store.addEvent) store.addEvent('routing', 'Removed old WireGuard Honey interface ' + name + ' (config archived)');
+    return { ok: true, name, archivePath, removedProfiles: attached.length };
+  }
+
   return {
     list: () => profiles.map((p) => Object.assign({}, p)),
+    inventory: async () => ({ interfaces: await systemInterfaces() }),
+    removeProfile,
+    deleteHoneyInterface,
+
     async create(body) {
       const v = validateProfile(body);
       if (profiles.some((p) => p.subnet === v.subnet || p.table === v.table || p.priority === v.priority || p.priority + 1 === v.priority || p.priority === v.priority + 1 || p.bridgeName === v.bridgeName || p.networkName === v.networkName))
@@ -242,9 +360,14 @@ function registerHoneyRoutingRoutes(router, deps) {
     profiles: manager.list(),
     host: { linux: process.platform === 'linux', mock: !!deps.config.mock, dockerSocket: fs.existsSync('/var/run/docker.sock') },
   }));
+  router.get('/api/honey-routing/inventory', () => manager.inventory());
   router.post('/api/honey-routing/profiles', (ctx) => manager.create(ctx.body));
+  router.post('/api/honey-routing/profiles/:id/delete', (ctx) => manager.removeProfile(ctx.params.id, { removeContainers: !!ctx.body.removeContainers }));
+  router.post('/api/honey-routing/interfaces/:name/delete', (ctx) => manager.deleteHoneyInterface(ctx.params.name, {
+    removeProfiles: !!ctx.body.removeProfiles, removeContainers: !!ctx.body.removeContainers,
+  }));
   router.post('/api/honey-routing/profiles/:id/setup', (ctx) => manager.setup(ctx.params.id));
   router.get('/api/honey-routing/profiles/:id/containers', (ctx) => manager.containers(ctx.params.id));
   router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
 }
-module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr };
+module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface };
