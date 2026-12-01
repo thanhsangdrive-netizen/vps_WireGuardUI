@@ -284,9 +284,79 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     return { ok: true, name, archivePath, removedProfiles: attached.length };
   }
 
+  async function scanHostProfiles() {
+    if (config.mock || process.platform !== 'linux') return [];
+    const rules = await run('ip', ['-4', 'rule', 'show']).catch(() => '');
+    const parsedRules = rules.split('\n').map((line) => {
+      const m = /^\s*(\d+):\s+from\s+(\S+)\s+lookup\s+(\S+)/.exec(line);
+      return m ? { priority: Number(m[1]), subnet: m[2], table: m[3] } : null;
+    }).filter(Boolean);
+    const networkList = await run('docker', ['network', 'ls', '--format', '{{.Name}}']).catch(() => '');
+    const names = networkList.split('\n').filter(Boolean);
+    const found = [];
+    for (const rule of parsedRules) {
+      const routeText = await run('ip', ['-4', 'route', 'show', 'table', rule.table]).catch(() => '');
+      const lines = routeText.split('\n').filter(Boolean);
+      const def = lines.find((line) => /^default\s+dev\s+\S+/.test(line));
+      if (!def) continue;
+      const iface = /\bdev\s+(\S+)/.exec(def)?.[1];
+      if (!iface || !/^wg-honey-r[1-9][0-9]{0,2}$/.test(iface)) continue;
+      let networkName = '', bridgeName = '';
+      for (const name of names) {
+        const raw = await run('docker', ['network', 'inspect', name]).catch(() => '');
+        if (!raw) continue;
+        try {
+          const n = JSON.parse(raw)[0], cfg = n.IPAM?.Config?.[0] || {};
+          const bridge = n.Options?.['com.docker.network.bridge.name'] || (n.Id ? 'br-' + n.Id.slice(0, 12) : '');
+          if (cfg.Subnet === rule.subnet && bridge.startsWith('br-honey-r')) {
+            networkName = n.Name; bridgeName = bridge; break;
+          }
+        } catch {}
+      }
+      if (!networkName || !bridgeName) continue;
+      found.push({
+        id: 'host-' + iface + '-' + rule.subnet.replace(/\./g, '-').replace('/', '-'),
+        name: iface.replace(/^wg-honey-/, 'Honey-').toUpperCase(),
+        interfaceName: iface, subnet: rule.subnet, bridgeName, networkName,
+        table: rule.table, priority: rule.priority, configured: true, imported: true,
+      });
+    }
+    return found;
+  }
+  async function deleteHostProfile(id) {
+    if (config.mock || process.platform !== 'linux') throw new HttpError(409, 'Host profile cleanup requires a real Linux host');
+    const p = (await scanHostProfiles()).find((x) => x.id === String(id));
+    if (!p) throw new HttpError(404, 'Live routing profile not found; refresh the host scan');
+    const raw = await docker(['network', 'inspect', p.networkName]);
+    const network = JSON.parse(raw)[0];
+    if (Object.keys(network.Containers || {}).length) throw new HttpError(409, 'Docker network still has attached containers. Stop/remove or disconnect them before deleting this profile.');
+    const tableRoutes = await run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => '');
+    const expected = new Set(['default dev ' + p.interfaceName, p.subnet + ' dev ' + p.bridgeName]);
+    const unexpected = tableRoutes.split('\n').filter(Boolean).filter((line) => !expected.has(line.trim()));
+    if (unexpected.length) throw new HttpError(409, 'Routing table contains unexpected routes; refusing to delete profile automatically');
+    await run('ip', ['-4', 'route', 'del', 'default', 'dev', p.interfaceName, 'table', String(p.table)]).catch(() => {});
+    await run('ip', ['-4', 'route', 'del', p.subnet, 'dev', p.bridgeName, 'table', String(p.table)]).catch(() => {});
+    await run('ip', ['-4', 'rule', 'del', 'priority', String(p.priority), 'from', p.subnet, 'table', String(p.table)]).catch(() => {});
+    await run('ip', ['-4', 'rule', 'del', 'priority', String(p.priority + 1), 'from', p.subnet, 'unreachable']).catch(() => {});
+    const rules = [
+      ['-D','DOCKER-USER','-i',p.bridgeName,'-o',p.interfaceName,'-s',p.subnet,'-j','ACCEPT'],
+      ['-D','DOCKER-USER','-i',p.interfaceName,'-o',p.bridgeName,'-d',p.subnet,'-m','conntrack','--ctstate','ESTABLISHED,RELATED','-j','ACCEPT'],
+      ['-D','FORWARD','-i',p.bridgeName,'-o',p.interfaceName,'-s',p.subnet,'-j','ACCEPT'],
+      ['-D','FORWARD','-i',p.interfaceName,'-o',p.bridgeName,'-d',p.subnet,'-m','conntrack','--ctstate','ESTABLISHED,RELATED','-j','ACCEPT'],
+    ];
+    for (const args of rules) await run('iptables', ['-w'].concat(args)).catch(() => {});
+    await run('iptables', ['-w','-t','nat','-D','POSTROUTING','-s',p.subnet,'-o',p.interfaceName,'-j','MASQUERADE']).catch(() => {});
+    await docker(['network', 'rm', p.networkName]);
+    profiles = profiles.filter((x) => !(x.interfaceName === p.interfaceName && x.subnet === p.subnet && String(x.table) === String(p.table) && x.networkName === p.networkName));
+    await save();
+    if (store && store.addEvent) store.addEvent('routing', 'Removed live Docker routing profile ' + p.networkName + ' via ' + p.interfaceName);
+    return { ok: true, deleted: p.id, interfaceName: p.interfaceName, networkName: p.networkName };
+  }
   return {
     list: () => profiles.map((p) => Object.assign({}, p)),
     inventory: async () => ({ interfaces: await systemInterfaces() }),
+    scanHostProfiles,
+    deleteHostProfile,
     removeProfile,
     deleteHoneyInterface,
 
@@ -356,10 +426,12 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
 function registerHoneyRoutingRoutes(router, deps) {
   const manager = createHoneyRouting(deps);
   manager.restore().catch((e) => deps.log?.warn?.('Docker routing restore failed: ' + e.message));
-  router.get('/api/honey-routing', () => ({
+  router.get('/api/honey-routing', async () => ({
     profiles: manager.list(),
+    hostProfiles: await manager.scanHostProfiles(),
     host: { linux: process.platform === 'linux', mock: !!deps.config.mock, dockerSocket: fs.existsSync('/var/run/docker.sock') },
   }));
+  router.post('/api/honey-routing/host-profiles/:id/delete', (ctx) => manager.deleteHostProfile(ctx.params.id));
   router.get('/api/honey-routing/inventory', () => manager.inventory());
   router.post('/api/honey-routing/profiles', (ctx) => manager.create(ctx.body));
   router.post('/api/honey-routing/profiles/:id/delete', (ctx) => manager.removeProfile(ctx.params.id, { removeContainers: !!ctx.body.removeContainers }));
