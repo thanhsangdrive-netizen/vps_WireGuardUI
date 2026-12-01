@@ -161,8 +161,8 @@ function registerWatchdogRoutes(router) {
     const chatId = String(ctx.body.chatId || '').trim();
     if (token || chatId) {
       if (!token || !chatId) throw new HttpError(400, 'Enter both Telegram bot token and chat ID');
-      if (!/^\\d{6,}:[A-Za-z0-9_-]{20,}$/.test(token)) throw new HttpError(400, 'Telegram bot token format is invalid');
-      if (!/^-?\\d{1,20}$/.test(chatId)) throw new HttpError(400, 'Telegram chat ID must be numeric');
+      if (!/^\d{6,}:[A-Za-z0-9_-]{20,}$/.test(token)) throw new HttpError(400, 'Telegram bot token format is invalid');
+      if (!/^-?\d{1,20}$/.test(chatId)) throw new HttpError(400, 'Telegram chat ID must be numeric');
       writeTelegramEnv(token, chatId);
     } else if (!readTelegramEnv().configured) {
       throw new HttpError(400, 'Telegram credentials are not configured yet');
