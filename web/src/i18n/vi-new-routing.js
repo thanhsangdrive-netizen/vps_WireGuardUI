@@ -72,4 +72,10 @@ export default {
   'Deletes only this profile routing and its empty Docker network. WireGuard interface is kept.': 'Chỉ xóa cấu hình điều hướng của profile này và Docker network trống. Interface WireGuard được giữ lại.',
   'Delete routing profile': 'Xóa profile điều hướng',
   'Live': 'Đang hoạt động',
+  'Honey dynamic watchdog': 'Watchdog Honey động',
+  'Run a read-only preflight, audit-only dry run, or repair the configured Honey tunnels and routing. Watchdog may start or restart Honey interfaces; it does not touch wg0.': 'Chạy preflight chỉ đọc, dry run chỉ kiểm tra hoặc sửa tunnel và routing Honey đã cấu hình. Watchdog có thể khởi động hoặc khởi động lại interface Honey; không tác động wg0.',
+  'Preflight': 'Kiểm tra trước',
+  'Dry run': 'Chạy thử không thay đổi',
+  'Run watchdog': 'Chạy watchdog',
+  'Honey watchdog command completed': 'Đã chạy lệnh watchdog Honey',
 };
