@@ -123,7 +123,7 @@ function createHoneyPeers({ config }) {
   return {
     async createServer(body) {
       const n = Number(body.routerNumber);
-      if (!Number.isInteger(n) || n < 1 || n > 250) throw new HttpError(400, 'Router number must be 1–250');
+      if (!Number.isInteger(n) || n < 1 || n > 85) throw new HttpError(400, 'Router number must be 1–85 (the Honey subnet uses the third IPv4 octet)');
       const name = 'wg-honey-r' + n;
       const confPath = getConfigPath(config, name);
       if (fs.existsSync(confPath) || fs.existsSync('/sys/class/net/' + name)) throw new HttpError(409, 'Honey interface already exists: ' + name);
