@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
-  Activity, AlertTriangle, CheckCircle2, Container, Network, Play, Làm mớiCw,
+  Activity, AlertTriangle, CheckCircle2, Container, Network, Play, RefreshCw,
   RotateCw, ScrollText, Server, ShieldCheck, Square, Save, Trash2,
 } from 'lucide-react';
 import type { PageProps } from '@/app/routes';
@@ -19,7 +19,7 @@ const UNITS = [
   { unit: 'wg-peer-telegram.service', label: 'Monitor chạy một lần', control: false },
 ] as const;
 
-type UnitStatus = { unit: string; LoadState?: string; Đang hoạt độngState?: string; SubState?: string; UnitFileState?: string; error?: string };
+type UnitStatus = { unit: string; LoadState?: string; ActiveState?: string; SubState?: string; UnitFileState?: string; error?: string };
 type WatchdogStatus = {
   updatedAt?: string | null;
   interfaces: { name: string; peerCount: number; healthyCount: number; peers: { key: string; allowedIps: string; healthy: boolean; age: number | null }[] }[];
@@ -32,10 +32,10 @@ type WatchdogStatus = {
 
 function unitLabel(unit: UnitStatus) {
   if (unit.LoadState === 'not-found') return 'Chưa cài';
-  if (unit.Đang hoạt độngState === 'active') return unit.SubState === 'waiting' ? 'Đang chờ' : 'Đang hoạt động';
-  if (unit.Đang hoạt độngState === 'failed') return 'Lỗi';
-  if (unit.Đang hoạt độngState === 'inactive') return 'Không hoạt động';
-  return unit.Đang hoạt độngState || unit.LoadState || 'Không xác định';
+  if (unit.ActiveState === 'active') return unit.SubState === 'waiting' ? 'Đang chờ' : 'Đang hoạt động';
+  if (unit.ActiveState === 'failed') return 'Lỗi';
+  if (unit.ActiveState === 'inactive') return 'Không hoạt động';
+  return unit.ActiveState || unit.LoadState || 'Không xác định';
 }
 
 function UnitCard({ item, status, onAction, busy }: {
@@ -43,7 +43,7 @@ function UnitCard({ item, status, onAction, busy }: {
   onAction: (unit: string, action: 'start' | 'stop' | 'restart') => void;
   busy: boolean;
 }) {
-  const active = status?.Đang hoạt độngState === 'active';
+  const active = status?.ActiveState === 'active';
   const installed = status?.LoadState !== 'not-found';
   return (
     <Card>
@@ -53,7 +53,7 @@ function UnitCard({ item, status, onAction, busy }: {
             <CardTitle className="text-base">{item.label}</CardTitle>
             <CardDescription className="mt-1 break-all font-mono text-xs">{item.unit}</CardDescription>
           </div>
-          <Badge variant="outline" className={active ? 'border-success-border bg-success-soft text-success' : status?.Đang hoạt độngState === 'failed' ? 'border-danger-border bg-danger-soft text-danger' : ''}>
+          <Badge variant="outline" className={active ? 'border-success-border bg-success-soft text-success' : status?.ActiveState === 'failed' ? 'border-danger-border bg-danger-soft text-danger' : ''}>
             {unitLabel(status || { unit: item.unit })}
           </Badge>
         </div>
@@ -143,7 +143,7 @@ export default function WatchdogPage(_props: PageProps) {
         title="Watchdog VPS"
         description="Giám sát WireGuard peer, container Honeygain, kiểm tra mạng và quản lý dịch vụ Telegram. Watchdog chạy nền độc lập bằng systemd."
         icon={<ShieldCheck className="mt-1 size-6 text-brand-text" />}
-        actions={<Button variant="outline" onClick={() => { statusQ.refetch(); logsQ.refetch(); }}><Làm mớiCw />Làm mới</Button>}
+        actions={<Button variant="outline" onClick={() => { statusQ.refetch(); logsQ.refetch(); }}><RefreshCw />Làm mới</Button>}
       />
 
       <section className="grid gap-3">
@@ -200,7 +200,7 @@ export default function WatchdogPage(_props: PageProps) {
       <section className="grid gap-3">
         <SectionTitle title="Container Honeygain" description="Container state and associated Docker networks." />
         {data.containers.length ? <div className="grid gap-3 md:grid-cols-2">
-          {data.containers.map((c) => <Card key={c.name}><CardHeader className="pb-3"><div className="flex items-center justify-between gap-3"><CardTitle className="text-base">{c.name}</CardTitle><Badge variant="outline" className={c.running ? 'border-success-border bg-success-soft text-success' : 'border-danger-border bg-danger-soft text-danger'}>{c.running ? 'Đang chạy' : 'Dừngped'}</Badge></div><CardDescription className="break-all">{c.status}</CardDescription></CardHeader><CardContent className="text-xs text-muted-foreground">Network: {c.networks.join(', ') || 'không có'}</CardContent></Card>)}
+          {data.containers.map((c) => <Card key={c.name}><CardHeader className="pb-3"><div className="flex items-center justify-between gap-3"><CardTitle className="text-base">{c.name}</CardTitle><Badge variant="outline" className={c.running ? 'border-success-border bg-success-soft text-success' : 'border-danger-border bg-danger-soft text-danger'}>{c.running ? 'Đang chạy' : 'Đã dừng'}</Badge></div><CardDescription className="break-all">{c.status}</CardDescription></CardHeader><CardContent className="text-xs text-muted-foreground">Network: {c.networks.join(', ') || 'không có'}</CardContent></Card>)}
         </div> : <Card><CardContent className="py-6 text-sm text-muted-foreground">No Container Honeygain detected.</CardContent></Card>}
       </section>
 
