@@ -159,34 +159,36 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
   async function scanHostProfiles() {
     if (config.mock || process.platform !== 'linux') return [];
     const rules = await run('ip', ['-4', 'rule', 'show']).catch(() => '');
-    const parsedRules = rules.split('\\n').map((line) => {
-      const m = /^\\s*(\\d+):\\s+from\\s+(\\S+)\\s+lookup\\s+(\\S+)/.exec(line);
+    const parsedRules = rules.split('\n').map((line) => {
+      const m = /^\s*(\d+):\s+from\s+(\S+)\s+lookup\s+(\S+)/.exec(line);
       return m ? { priority: Number(m[1]), subnet: m[2], table: m[3] } : null;
     }).filter(Boolean);
     const found = [];
-    for ( (const rule of parsedRules) ) {
+    const networks = await run('docker', ['network', 'ls', '--format', '{{.Name}}']).catch(() => '');
+    const networkNames = networks.split('\n').filter(Boolean);
+    for (const rule of parsedRules) {
       const routes = await run('ip', ['-4', 'route', 'show', 'table', rule.table]).catch(() => '');
-      const lines = routes.split('\\n').filter(Boolean);
-      const def = lines.find((line) => /^default\\s+dev\\s+\\S+/.test(line));
-      const local = lines.find((line) => line.includes(rule.subnet + ' dev '));
-      if (!def || !local) continue;
-      const iface = /\\bdev\\s+(\\S+)/.exec(def)?.[1];
-      const bridge = /\\bdev\\s+(\\S+)/.exec(local)?.[1];
-      if (!iface || !bridge || !iface.startsWith('wg-honey-') || !bridge.startsWith('br-honey-')) continue;
-      const networks = await run('docker', ['network', 'ls', '--format', '{{.Name}}']).catch(() => '');
-      let networkName = '';
-      for (const name of networks.split('\\n').filter(Boolean)) {
+      const def = routes.split('\n').find((line) => /^default\s+dev\s+\S+/.test(line));
+      if (!def) continue;
+      const iface = /\bdev\s+(\S+)/.exec(def)?.[1];
+      if (!iface || !iface.startsWith('wg-honey-')) continue;
+      let networkName = '', bridgeName = '';
+      for (const name of networkNames) {
         const raw = await run('docker', ['network', 'inspect', name]).catch(() => '');
         if (!raw) continue;
         try {
           const n = JSON.parse(raw)[0], cfg = n.IPAM?.Config?.[0] || {};
-          const actualBridge = n.Options?.['com.docker.network.bridge.name'] || (n.Id ? 'br-' + n.Id.slice(0, 12) : '');
-          if (cfg.Subnet === rule.subnet && actualBridge === bridge) { networkName = n.Name; break; }
+          const bridge = n.Options?.['com.docker.network.bridge.name'] || (n.Id ? 'br-' + n.Id.slice(0, 12) : '');
+          if (cfg.Subnet === rule.subnet && bridge.startsWith('br-honey-')) {
+            networkName = n.Name; bridgeName = bridge; break;
+          }
         } catch {}
       }
+      if (!networkName || !bridgeName) continue;
       found.push({
-        id: 'host:' + iface + ':' + rule.subnet, name: iface.replace(/^wg-honey-/, 'Honey-').toUpperCase(),
-        interfaceName: iface, subnet: rule.subnet, bridgeName: bridge, networkName,
+        id: 'host-' + iface + '-' + rule.subnet.replace(/\./g, '-').replace('/', '-'),
+        name: iface.replace(/^wg-honey-/, 'Honey-').toUpperCase(),
+        interfaceName: iface, subnet: rule.subnet, bridgeName, networkName,
         table: rule.table, priority: rule.priority, configured: true, imported: true,
       });
     }
