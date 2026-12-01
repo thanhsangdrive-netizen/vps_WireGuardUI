@@ -306,13 +306,27 @@ def monitor_containers(state, containers, events):
 
 
 def monitor_networks(state, containers, events):
+    # Discover egress networks from the current Docker attachments on every
+    # monitor run. Do not keep a static list of honey-r1/r2/r5 names.
+    old = state.setdefault('networks', {})
+    networks = sorted({
+        n for c in containers.values()
+        for n in c.get('networks', [])
+        if isinstance(n, str) and n.startswith('honey-')
+    })
+
+    # Prune stale egress records immediately, even when the IP probe interval
+    # has not elapsed. A removed container/network must not remain displayed
+    # as an old "OK" result in the UI. Preserve unrelated state keys.
+    active_networks = set(networks)
+    for stale in [name for name in old if name.startswith('honey-') and name not in active_networks]:
+        old.pop(stale, None)
+
     now = int(time.time())
     last_check = int(state.get('last_network_check', 0))
     if now - last_check < CHECK_INTERVAL:
         return
     state['last_network_check'] = now
-    old = state.setdefault('networks', {})
-    networks = sorted({n for c in containers.values() for n in c.get('networks', []) if n.startswith('honey-')})
     for network in networks:
         ip, error = probe_network(network)
         previous = old.get(network, {})
