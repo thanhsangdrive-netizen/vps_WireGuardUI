@@ -78,4 +78,10 @@ export default {
   'Dry run': 'Chạy thử không thay đổi',
   'Run watchdog': 'Chạy watchdog',
   'Honey watchdog command completed': 'Đã chạy lệnh watchdog Honey',
+  'Create Honey WireGuard server': 'Tạo server WireGuard Honey',
+  'Creates wg-honey-rN with a server key, /30 tunnel address, UDP port, Table=off, and enables it at boot. Does not modify wg0.': 'Tạo wg-honey-rN với key server, địa chỉ tunnel /30, cổng UDP, Table=off và bật tự khởi động. Không chỉnh sửa wg0.',
+  'Router number': 'Số router',
+  'Create Honey server': 'Tạo server Honey',
+  'Router number must be between 1 and 250': 'Số router phải từ 1 đến 250',
+  'Created {iface} on UDP {port}': 'Đã tạo {iface} trên UDP {port}',
 };
