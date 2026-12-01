@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { PageProps } from '@/app/routes';
 import {
-  Activity, AlertTriangle, Container, Cpu, Database, FileText, HardDrive, Image as ImageIcon,
+  Activity, AlertTriangle, Container, Cpu, Plus, Database, FileText, HardDrive, Image as ImageIcon,
   Network, Play, RefreshCw, RotateCw, Search, Server, Square, Trash2, 
 } from 'lucide-react';
 import { t } from '@/i18n';
@@ -50,6 +50,13 @@ export default function DockerPage(_props: PageProps) {
   const [search, setSearch] = useState('');
   const [imageRef, setImageRef] = useState('');
   const [pulling, setPulling] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newImage, setNewImage] = useState('');
+  const [hostPort, setHostPort] = useState('');
+  const [containerPort, setContainerPort] = useState('');
+  const [restartPolicy, setRestartPolicy] = useState('unless-stopped');
+  const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [logTarget, setLogTarget] = useState<ContainerRow | null>(null);
   const [detailTarget, setDetailTarget] = useState<ContainerRow | null>(null);
@@ -88,6 +95,21 @@ export default function DockerPage(_props: PageProps) {
       : action === 'stop' ? t('Stop container "{name}"? Services inside it will become unavailable.', { name: c.name })
       : action === 'restart' ? t('Restart container "{name}"? Active connections may be interrupted.', { name: c.name }) : undefined;
     return mutate('containers', c.id, action, c.name + ' · ' + action, warning);
+  };
+  const createContainer = async () => {
+    if (!newName.trim() || !newImage.trim()) { notify.error(t('Container name and image are required')); return; }
+    setCreating(true);
+    try {
+      await post('/api/docker/containers/create', {
+        name: newName.trim(), image: newImage.trim(), hostPort, containerPort, restart: restartPolicy,
+      });
+      notify.success(t('Container created: {name}', { name: newName.trim() }));
+      setCreateOpen(false);
+      setNewName(''); setNewImage(''); setHostPort(''); setContainerPort('');
+      await refresh();
+      await refreshAll();
+    } catch (err) { notify.error(err); }
+    finally { setCreating(false); }
   };
   const pullImage = async () => {
     const ref = imageRef.trim();
@@ -163,7 +185,10 @@ export default function DockerPage(_props: PageProps) {
         <Card className="gap-0 overflow-hidden shadow-card">
           <div className="flex items-center justify-between border-b px-4 py-3">
             <div><h2 className="font-semibold">{t('Containers')}</h2><p className="text-xs text-muted-foreground">{t('{shown} shown of {total}', { shown: filteredContainers.length, total: rows.length })}</p></div>
-            <Badge variant="outline">{t('{count} running', { count: s.running })}</Badge>
+            <div className="flex items-center gap-2">
+              <Badge variant="outline">{t('{count} running', { count: s.running })}</Badge>
+              <Button size="sm" onClick={() => setCreateOpen(true)}><Plus />{t('Create container')}</Button>
+            </div>
           </div>
           <Table>
             <TableHeader><TableRow><TableHead>{t('Name / image')}</TableHead><TableHead>{t('Status')}</TableHead><TableHead>{t('CPU')}</TableHead><TableHead>{t('Memory')}</TableHead><TableHead>{t('Network I/O')}</TableHead><TableHead>{t('Ports')}</TableHead><TableHead className="text-right">{t('Actions')}</TableHead></TableRow></TableHeader>
@@ -236,6 +261,23 @@ export default function DockerPage(_props: PageProps) {
         <AlertTriangle className="mt-0.5 size-4 shrink-0" />
         <div><p className="font-medium">{t('Docker safety')}</p><p className="mt-1 text-muted-foreground">{t('This manager does not delete volumes automatically when removing containers. Volume deletion is a separate, irreversible action. Docker networks used by active containers cannot be removed.')}</p></div>
       </div>
+
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader><DialogTitle>{t('Create container')}</DialogTitle><DialogDescription>{t('Create a container from an image. Docker pulls the image automatically if it is not local. Only basic settings are exposed here; secrets and bind mounts are not added implicitly.')}</DialogDescription></DialogHeader>
+          <div className="grid gap-3">
+            <label className="grid gap-1.5 text-sm"><span>{t('Container name')} *</span><Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="my-service" /></label>
+            <label className="grid gap-1.5 text-sm"><span>{t('Image reference')} *</span><Input value={newImage} onChange={(e) => setNewImage(e.target.value)} placeholder="nginx:alpine" /></label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm"><span>{t('Host port (optional)')}</span><Input value={hostPort} onChange={(e) => setHostPort(e.target.value)} placeholder="8080" inputMode="numeric" /></label>
+              <label className="grid gap-1.5 text-sm"><span>{t('Container port (optional)')}</span><Input value={containerPort} onChange={(e) => setContainerPort(e.target.value)} placeholder="80 or 53/udp" /></label>
+            </div>
+            <label className="grid gap-1.5 text-sm"><span>{t('Restart policy')}</span><select value={restartPolicy} onChange={(e) => setRestartPolicy(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-sm"><option value="unless-stopped">{t('Unless stopped')}</option><option value="always">{t('Always')}</option><option value="on-failure">{t('On failure')}</option><option value="no">{t('No restart')}</option></select></label>
+            <p className="text-xs text-muted-foreground">{t('For production services, configure required volumes, environment variables and networks deliberately after creation. This form does not mount host folders or expose environment variables.')}</p>
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => setCreateOpen(false)}>{t('Cancel')}</Button><Button onClick={createContainer} loading={creating} disabled={!newName.trim() || !newImage.trim()}><Plus />{t('Create container')}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!logTarget} onOpenChange={(open) => { if (!open) setLogTarget(null); }}>
         <DialogContent className="max-w-4xl">
