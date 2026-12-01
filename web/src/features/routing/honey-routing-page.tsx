@@ -16,11 +16,15 @@ type Profile = {
   bridgeName: string; networkName: string; table: number; priority: number;
   configured: boolean; setupAt?: number | null; lastError?: string | null;
 };
+type HostProfile = {
+  id: string; name: string; interfaceName: string; subnet: string; bridgeName: string;
+  networkName: string; table: number | string; priority: number; configured: boolean; imported: true;
+};
 type Container = { ID?: string; Names?: string; Image?: string; Status?: string };
 type HoneyInterface = { name: string; up: boolean; configured: boolean; managed: boolean; deletable: boolean; profileCount: number; profiles: { id: string; name: string; networkName: string }[]; peerCount: number | null };
 
 export default function HoneyRoutingPage({ query }: PageProps) {
-  const data = useApiQuery<{ profiles: Profile[]; host: { linux: boolean; mock: boolean; dockerSocket: boolean } }>('/api/honey-routing');
+  const data = useApiQuery<{ profiles: Profile[]; hostProfiles: HostProfile[]; host: { linux: boolean; mock: boolean; dockerSocket: boolean } }>('/api/honey-routing');
   const ifaces = useApiQuery<Iface[]>('/api/interfaces');
   const inventory = useApiQuery<{ interfaces: HoneyInterface[] }>('/api/honey-routing/inventory');
   const watchdog = useApiQuery<{ interfaces: { name: string }[] }>('/api/watchdog/status');
@@ -48,6 +52,18 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   const profiles = data.data?.profiles || [];
   const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
   const containers = useApiQuery<Container[]>(active ? '/api/honey-routing/profiles/' + active.id + '/containers' : null, { enabled: !!active?.configured, refetchInterval: 10000 });
+
+  const deleteHostProfile = async (p: HostProfile) => {
+    const message = t('Remove live routing profile {network}? This removes its policy rules, routes, firewall rules and empty Docker network. WireGuard server interface remains.', { network: p.networkName });
+    if (!window.confirm(message)) return;
+    setBusy('host-profile-' + p.id);
+    try {
+      await post('/api/honey-routing/host-profiles/' + encodeURIComponent(p.id) + '/delete');
+      await refreshAll();
+      notify.success(t('Live routing profile removed'));
+    } catch (err) { notify.error(err); }
+    finally { setBusy(null); }
+  };
 
   const deleteProfile = async (p: Profile) => {
     const message = `Delete routing profile "${p.name}"? This removes its policy-routing rules, firewall rules and Docker network. Any Docker containers attached to this profile will also be force-removed.`;
@@ -159,6 +175,27 @@ export default function HoneyRoutingPage({ query }: PageProps) {
           </div>
         )}
       </Card>
+      <Card className="gap-4 p-5 shadow-card">
+        <div className="flex items-center justify-between gap-3">
+          <div><h2 className="font-semibold">{t('Existing live routing profiles')}</h2><p className="text-sm text-muted-foreground">{t('Scanned from Linux policy rules, routing tables and Docker networks, including profiles created outside this web UI.')}</p></div>
+          <Button size="sm" variant="outline" onClick={() => data.refetch()}><RefreshCw className="size-3.5" />{t('Scan')}</Button>
+        </div>
+        {!data.data?.hostProfiles?.length ? <p className="text-sm text-muted-foreground">{t('No matching live Honeygain routing profiles found.')}</p> : (
+          <div className="grid gap-2">
+            {data.data.hostProfiles.map((p) => (
+              <div key={p.id} className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 font-medium"><span className="font-mono">{p.networkName}</span><span className="text-xs text-success">{t('Live')}</span></div>
+                  <div className="mt-1 text-xs text-muted-foreground">{p.interfaceName} · {p.subnet} · bridge {p.bridgeName} · table {p.table} · rule {p.priority}</div>
+                  <p className="mt-1 text-xs text-muted-foreground">{t('Deletes only this profile routing and its empty Docker network. WireGuard interface is kept.')}</p>
+                </div>
+                <Button size="sm" variant="destructive" loading={busy === 'host-profile-' + p.id} onClick={() => deleteHostProfile(p)}><Trash2 className="size-3.5" />{t('Delete routing profile')}</Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
       {data.data && (!data.data.host.linux || data.data.host.mock || !data.data.host.dockerSocket) && (
         <Card className="border-warning/40 bg-warning/5 p-4 text-sm">
           <div className="font-semibold">{t('Host integration requirements')}</div>
