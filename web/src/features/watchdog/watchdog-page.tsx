@@ -132,12 +132,12 @@ export default function WatchdogPage(_props: PageProps) {
               </div>
               <p className="text-xs text-muted-foreground">Credentials are stored in /etc/wg-honey-telegram.env with permission 600. The token is never returned to the browser.</p>
             </>}
-            {data.installation.configured && <p className="text-sm text-muted-foreground">Telegram credentials are configured. Leave the fields empty to reinstall/repair and start the services, or enter both to update credentials.</p>}
-            {data.installation.configured && <div className="grid gap-2 sm:grid-cols-2">
+            {data.installation?.configured && <p className="text-sm text-muted-foreground">Telegram credentials are configured. Leave the fields empty to reinstall/repair and start the services, or enter both to update credentials.</p>}
+            {data.installation?.configured && <div className="grid gap-2 sm:grid-cols-2">
               <label className="grid gap-1.5 text-sm"><span>Update bot token (optional)</span><input type="password" autoComplete="off" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} placeholder="Leave blank to keep current" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
               <label className="grid gap-1.5 text-sm"><span>Update chat ID (optional)</span><input type="text" inputMode="numeric" autoComplete="off" value={telegramChatId} onChange={(e) => setTelegramChatId(e.target.value)} placeholder="Leave blank to keep current" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
             </div>}
-            <Button disabled={installWatchdog.isPending || (!data.installation.configured && !(telegramToken.trim() && telegramChatId.trim())) || (!!(telegramToken.trim() || telegramChatId.trim()) && !(telegramToken.trim() && telegramChatId.trim()))} onClick={() => installWatchdog.mutate()}>{installWatchdog.isPending ? 'Installing…' : data.installation.configured ? 'Install / repair and start' : 'Install and start watchdog'}</Button>
+            <Button disabled={installWatchdog.isPending || (!data.installation?.configured && !(telegramToken.trim() && telegramChatId.trim())) || (!!(telegramToken.trim() || telegramChatId.trim()) && !(telegramToken.trim() && telegramChatId.trim()))} onClick={() => installWatchdog.mutate()}>{installWatchdog.isPending ? 'Installing…' : data.installation?.configured ? 'Install / repair and start' : 'Install and start watchdog'}</Button>
           </>}
         </CardContent></Card>
       </section>
