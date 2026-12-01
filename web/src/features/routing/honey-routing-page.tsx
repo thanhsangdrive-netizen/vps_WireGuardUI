@@ -49,6 +49,7 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [dynamicBusy, setDynamicBusy] = useState<string | null>(null);
   const [dynamicOutput, setDynamicOutput] = useState('');
+  const [routerNumber, setRouterNumber] = useState('1');
   const [selected, setSelected] = useState('');
   const [container, setContainer] = useState({ name: 'honey-r3', image: 'honeygain/honeygain', email: '', password: '', env: '', command: '[]' });
   const profiles = data.data?.profiles || [];
@@ -66,6 +67,22 @@ export default function HoneyRoutingPage({ query }: PageProps) {
       setDynamicOutput(err instanceof Error ? err.message : String(err));
       notify.error(err);
     } finally { setDynamicBusy(null); }
+  };
+
+  const createHoneyServer = async () => {
+    const n = Number(routerNumber);
+    if (!Number.isInteger(n) || n < 1 || n > 250) {
+      notify.error(t('Router number must be between 1 and 250'));
+      return;
+    }
+    setBusy('create-honey-server');
+    try {
+      const result = await post<{ name: string; address: string; listenPort: number; serverPublicKey: string; nextStep: string }>('/api/honey-peers/servers', { routerNumber: n });
+      await refreshAll();
+      notify.success(t('Created {iface} on UDP {port}', { iface: result.name, port: result.listenPort }));
+      setDynamicOutput(result.name + '\\nAddress: ' + result.address + '\\nUDP: ' + result.listenPort + '\\nServer public key: ' + result.serverPublicKey + '\\n\\n' + result.nextStep);
+    } catch (err) { notify.error(err); }
+    finally { setBusy(null); }
   };
 
   const deleteHostProfile = async (p: HostProfile) => {
@@ -167,6 +184,18 @@ export default function HoneyRoutingPage({ query }: PageProps) {
           <Button size="sm" disabled={!!dynamicBusy} loading={dynamicBusy === 'watchdog'} onClick={() => runDynamicAction('watchdog')}>{t('Run watchdog')}</Button>
         </div>
         {dynamicOutput && <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 text-xs">{dynamicOutput}</pre>}
+      </Card>
+      <Card className="gap-4 p-5 shadow-card">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="font-semibold">{t('Create Honey WireGuard server')}</h2>
+            <p className="text-sm text-muted-foreground">{t('Creates wg-honey-rN with a server key, /30 tunnel address, UDP port, Table=off, and enables it at boot. Does not modify wg0.')}</p>
+          </div>
+          <div className="flex items-end gap-2">
+            <label className="grid gap-1 text-xs"><span>{t('Router number')}</span><Input type="number" min="1" max="250" value={routerNumber} onChange={(e) => setRouterNumber(e.target.value)} className="w-24" /></label>
+            <Button size="sm" loading={busy === 'create-honey-server'} disabled={!!busy} onClick={createHoneyServer}><Server className="size-4" />{t('Create Honey server')}</Button>
+          </div>
+        </div>
       </Card>
       <Card className="gap-4 p-5 shadow-card">
         <div className="flex items-center justify-between gap-3">
