@@ -198,27 +198,20 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     if (config.mock || process.platform !== 'linux') throw new HttpError(409, 'Host profile cleanup requires a real Linux host');
     const profile = (await scanHostProfiles()).find((p) => p.id === String(id));
     if (!profile) throw new HttpError(404, 'Live routing profile not found; refresh the host scan');
-    if (profile.networkName) {
-      const raw = await docker(['network', 'inspect', profile.networkName]);
-      const network = JSON.parse(raw)[0];
-      if (Object.keys(network.Containers || {}).length) throw new HttpError(409, 'Docker network still has attached containers. Stop/remove or disconnect them before deleting this profile.');
-    }
-    const routes = await run('ip', ['-4', 'route', 'show', 'table', String(profile.table)]).catch(() => '');
-    const routeLines = routes.split('\\n').filter(Boolean);
-    for (const line of routeLines) {
-      const args = line.split(/\\s+/);
-      if (line.startsWith('default dev ' + profile.interfaceName) ||
-          line.startsWith(profile.subnet + ' dev ' + profile.bridgeName)) {
-        await run('ip', ['-4', 'route', 'del'].concat(args.slice(0, args.length - (args.includes('scope') ? 2 : 0)), ['table', String(profile.table)]).flat()).catch(() => {});
-      }
-    }
+    const raw = await docker(['network', 'inspect', profile.networkName]);
+    const network = JSON.parse(raw)[0];
+    if (Object.keys(network.Containers || {}).length) throw new HttpError(409, 'Docker network still has attached containers. Stop/remove or disconnect them before deleting this profile.');
+    await run('ip', ['-4', 'route', 'del', 'default', 'dev', profile.interfaceName, 'table', String(profile.table)]).catch(() => {});
+    await run('ip', ['-4', 'route', 'del', profile.subnet, 'dev', profile.bridgeName, 'table', String(profile.table)]).catch(() => {});
     await run('ip', ['-4', 'rule', 'del', 'priority', String(profile.priority), 'from', profile.subnet, 'table', String(profile.table)]).catch(() => {});
+    await run('ip', ['-4', 'rule', 'del', 'priority', String(profile.priority + 1), 'from', profile.subnet, 'unreachable']).catch(() => {});
     await run('iptables', ['-w', '-D', 'DOCKER-USER', '-i', profile.bridgeName, '-o', profile.interfaceName, '-s', profile.subnet, '-j', 'ACCEPT']).catch(() => {});
     await run('iptables', ['-w', '-D', 'DOCKER-USER', '-i', profile.interfaceName, '-o', profile.bridgeName, '-d', profile.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']).catch(() => {});
     await run('iptables', ['-w', '-D', 'FORWARD', '-i', profile.bridgeName, '-o', profile.interfaceName, '-s', profile.subnet, '-j', 'ACCEPT']).catch(() => {});
     await run('iptables', ['-w', '-D', 'FORWARD', '-i', profile.interfaceName, '-o', profile.bridgeName, '-d', profile.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']).catch(() => {});
     await run('iptables', ['-w', '-t', 'nat', '-D', 'POSTROUTING', '-s', profile.subnet, '-o', profile.interfaceName, '-j', 'MASQUERADE']).catch(() => {});
-    if (profile.networkName) await docker(['network', 'rm', profile.networkName]);
+    await docker(['network', 'rm', profile.networkName]);
+    if (store && store.addEvent) store.addEvent('routing', 'Removed live Docker routing profile ' + profile.networkName + ' via ' + profile.interfaceName);
     return { ok: true, deleted: profile.id, interfaceName: profile.interfaceName, networkName: profile.networkName };
   }
   return {
