@@ -31,6 +31,7 @@ const NetworkDetail = lazy(() => import('@/features/networks/network-page'));
 const Monitor = lazy(() => import('@/features/monitor/monitor-page'));
 const Settings = lazy(() => import('@/features/settings/settings-page'));
 const HoneyRouting = lazy(() => import('@/features/routing/honey-routing-page'));
+const Docker = lazy(() => import('@/features/docker/docker-page'));
 const Watchdog = lazy(() => import('@/features/watchdog/watchdog-page'));
 
 export const ROUTES: Route[] = [
@@ -50,6 +51,7 @@ export const ROUTES: Route[] = [
   },
   { re: /^\/monitor$/, page: Monitor, nav: 'monitor' },
   { re: /^\/routing$/, page: HoneyRouting, nav: 'routing' },
+  { re: /^\/docker$/, page: Docker, nav: 'docker' },
   { re: /^\/watchdog$/, page: Watchdog, nav: 'watchdog' },
   {
     re: /^\/settings$/, page: Settings, nav: 'settings',
