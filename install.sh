@@ -22,6 +22,8 @@ CONF_DIR="/etc/wireguard-ui"
 ENV_FILE="$CONF_DIR/wireguard-ui.env"
 PW_FILE="$CONF_DIR/admin-password"
 UNIT_FILE="/etc/systemd/system/wireguard-ui.service"
+GUARD_UNIT="/etc/systemd/system/wgui-honey-routing-guard.service"
+DOCKER_DROPIN="/etc/systemd/system/docker.service.d/10-wgui-honey-routing-guard.conf"
 CADDY_UNIT="/etc/systemd/system/wireguard-ui-caddy.service"
 CADDY_FILE="/etc/caddy/wireguard-ui.Caddyfile"
 CADDY_MARKER="$CONF_DIR/.caddy-installed"
@@ -144,6 +146,9 @@ if [[ "$ACTION" == "uninstall" ]]; then
   set +e
   step "Removing WireGuard UI"
   systemctl disable --now wireguard-ui.service 2>/dev/null || true
+  systemctl disable --now wgui-honey-routing-guard.service 2>/dev/null || true
+  rm -f "$GUARD_UNIT" "$DOCKER_DROPIN"
+  rmdir /etc/systemd/system/docker.service.d 2>/dev/null || true
   # Every interface whose config this tool generated
   MANAGED=()
   for conf in /etc/wireguard/*.conf; do
@@ -182,7 +187,7 @@ if [[ "$ACTION" == "uninstall" ]]; then
       if [[ $PURGE -eq 1 ]]; then userdel caddy 2>/dev/null; rm -rf /var/lib/caddy; fi
     fi
   fi
-  rm -f "$UNIT_FILE" /etc/sysctl.d/99-wireguard-ui.conf
+  rm -f "$UNIT_FILE" "$GUARD_UNIT" "$DOCKER_DROPIN" /etc/sysctl.d/99-wireguard-ui.conf
   rm -rf "$INSTALL_DIR"
   systemctl daemon-reload
   if [[ $PURGE -eq 1 ]]; then
@@ -554,6 +559,35 @@ fi
 
 # ---------------------------------------------------------------- systemd
 step "Creating the systemd service"
+
+# Restore fail-closed source-policy guards before Docker starts. This prevents
+# restart-policy Honey containers from escaping through the VPS WAN on reboot.
+cat > "$GUARD_UNIT" <<EOF
+[Unit]
+Description=Fail-closed guard for WireGuard UI Honey Docker routing
+DefaultDependencies=no
+After=local-fs.target
+Before=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-$ENV_FILE
+ExecStart=$INSTALL_DIR/node/bin/node --disable-warning=ExperimentalWarning $INSTALL_DIR/app/server/honey-routing-boot.js
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+install -d -m 755 "$(dirname "$DOCKER_DROPIN")"
+cat > "$DOCKER_DROPIN" <<EOF
+[Unit]
+Requires=wgui-honey-routing-guard.service
+After=wgui-honey-routing-guard.service
+EOF
+systemctl daemon-reload
+systemctl enable wgui-honey-routing-guard.service >/dev/null 2>&1
+systemctl start wgui-honey-routing-guard.service
+ok "Fail-closed Honey routing guard installed (ordered before Docker)"
 cat > "$UNIT_FILE" <<EOF
 [Unit]
 Description=WireGuard UI (VPN management)
