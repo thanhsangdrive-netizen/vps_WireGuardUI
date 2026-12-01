@@ -13,6 +13,9 @@ const execFileAsync = promisify(execFile);
 const STATE_FILE = process.env.WG_HONEY_STATE_FILE || '/var/lib/wg-honey-telegram/wg-peer-state.json';
 const ENV_FILE = '/etc/wg-honey-telegram.env';
 const INSTALL_SCRIPT = path.join(__dirname, '..', 'watchdog', 'install.sh');
+const UNINSTALL_SCRIPT = path.join(__dirname, '..', 'watchdog', 'uninstall.sh');
+const MONITOR_BIN = '/usr/local/sbin/wg-peer-telegram-monitor';
+const BOT_BIN = '/usr/local/sbin/wg-telegram-command-bot';
 const TOKEN_NAMES = ['TELEGRAM_BOT_TOKEN', 'BOT_TOKEN', 'TG_BOT_TOKEN', 'TELEGRAM_TOKEN', 'TOKEN'];
 const CHAT_NAMES = ['TELEGRAM_CHAT_ID', 'CHAT_ID', 'TG_CHAT_ID', 'TELEGRAM_CHATID', 'CHATID'];
 const UNITS = new Set([
@@ -138,7 +141,7 @@ function registerWatchdogRoutes(router) {
       Promise.resolve(readState()),
       ...[...UNITS].map(unitStatus),
     ]);
-    return { ...statusDto(state, units), installation: { installerPresent: fs.existsSync(INSTALL_SCRIPT), configured: readTelegramEnv().configured } };
+    return { ...statusDto(state, units), installation: { installerPresent: fs.existsSync(INSTALL_SCRIPT), uninstallerPresent: fs.existsSync(UNINSTALL_SCRIPT), installed: fs.existsSync(MONITOR_BIN) || fs.existsSync(BOT_BIN), configured: readTelegramEnv().configured } };
   });
 
   router.get('/api/watchdog/logs', async (ctx) => {
@@ -169,6 +172,36 @@ function registerWatchdogRoutes(router) {
     }
     const output = await run('bash', [INSTALL_SCRIPT], 60000);
     return { ok: true, configured: readTelegramEnv().configured, output: output.slice(-1200) };
+  });
+
+  router.post('/api/watchdog/configure', async (ctx) => {
+    if (typeof process.getuid === 'function' && process.getuid() !== 0) {
+      throw new HttpError(403, 'Watchdog configuration requires the WireGuard UI service to run as root');
+    }
+    const token = String(ctx.body.token || '').trim();
+    const chatId = String(ctx.body.chatId || '').trim();
+    if (!token && !chatId) throw new HttpError(400, 'Enter a bot token or chat ID to update');
+    const current = readTelegramEnv();
+    const currentToken = TOKEN_NAMES.map((name) => current.values.get(name)).find((value) => value && !value.startsWith('replace_with_')) || '';
+    const currentChatId = CHAT_NAMES.map((name) => current.values.get(name)).find((value) => value && !value.startsWith('replace_with_')) || '';
+    const nextToken = token || currentToken;
+    const nextChatId = chatId || currentChatId;
+    if (!nextToken || !nextChatId) throw new HttpError(400, 'Both Telegram bot token and chat ID must be configured');
+    if (!/^\d{6,}:[A-Za-z0-9_-]{20,}$/.test(nextToken)) throw new HttpError(400, 'Telegram bot token format is invalid');
+    if (!/^-?\d{1,20}$/.test(nextChatId)) throw new HttpError(400, 'Telegram chat ID must be numeric');
+    writeTelegramEnv(nextToken, nextChatId);
+    return { ok: true, configured: true, message: 'Telegram credentials saved securely' };
+  });
+
+  router.post('/api/watchdog/uninstall', async () => {
+    if (typeof process.getuid === 'function' && process.getuid() !== 0) {
+      throw new HttpError(403, 'Watchdog uninstall requires the WireGuard UI service to run as root');
+    }
+    if (!fs.existsSync(UNINSTALL_SCRIPT)) {
+      throw new HttpError(503, 'Watchdog uninstaller is missing from this installation. Update WireGuard UI first.');
+    }
+    const output = await run('bash', [UNINSTALL_SCRIPT], 60000);
+    return { ok: true, output: output.slice(-1200) };
   });
 
   router.post('/api/watchdog/action', async (ctx) => {
