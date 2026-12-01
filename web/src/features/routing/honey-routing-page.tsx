@@ -47,11 +47,68 @@ export default function HoneyRoutingPage({ query }: PageProps) {
     };
   });
   const [busy, setBusy] = useState<string | null>(null);
+  const [dynamicBusy, setDynamicBusy] = useState<string | null>(null);
+  const [dynamicOutput, setDynamicOutput] = useState('');
+  const [routerNumber, setRouterNumber] = useState('1');
+  const [peerServer, setPeerServer] = useState('');
+  const [peerLabel, setPeerLabel] = useState('Honey Router');
+  const [createdPeer, setCreatedPeer] = useState<{ iface: string; publicKey: string; address: string; config: string } | null>(null);
   const [selected, setSelected] = useState('');
   const [container, setContainer] = useState({ name: 'honey-r3', image: 'honeygain/honeygain', email: '', password: '', env: '', command: '[]' });
   const profiles = data.data?.profiles || [];
   const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
   const containers = useApiQuery<Container[]>(active ? '/api/honey-routing/profiles/' + active.id + '/containers' : null, { enabled: !!active?.configured, refetchInterval: 10000 });
+
+  const runDynamicAction = async (action: 'preflight' | 'dry-run' | 'watchdog') => {
+    setDynamicBusy(action);
+    setDynamicOutput('');
+    try {
+      const result = await post<{ output: string }>('/api/honey-routing/dynamic/' + action);
+      setDynamicOutput(result.output || 'Completed with no output.');
+      notify.success(t('Honey watchdog command completed'));
+    } catch (err) {
+      setDynamicOutput(err instanceof Error ? err.message : String(err));
+      notify.error(err);
+    } finally { setDynamicBusy(null); }
+  };
+
+  const createHoneyServer = async () => {
+    const n = Number(routerNumber);
+    if (!Number.isInteger(n) || n < 1 || n > 85) {
+      notify.error(t('Router number must be between 1 and 85'));
+      return;
+    }
+    setBusy('create-honey-server');
+    try {
+      const result = await post<{ name: string; address: string; listenPort: number; serverPublicKey: string; nextStep: string }>('/api/honey-peers/servers', { routerNumber: n });
+      await refreshAll();
+      notify.success(t('Created {iface} on UDP {port}', { iface: result.name, port: result.listenPort }));
+      setDynamicOutput(result.name + '\\nAddress: ' + result.address + '\\nUDP: ' + result.listenPort + '\\nServer public key: ' + result.serverPublicKey + '\\n\\n' + result.nextStep);
+    } catch (err) { notify.error(err); }
+    finally { setBusy(null); }
+  };
+
+  const createHoneyPeer = async () => {
+    const iface = peerServer || inventory.data?.interfaces.find((x) => x.deletable && x.up)?.name || '';
+    if (!iface) {
+      notify.error(t('Start or create a Honey server first'));
+      return;
+    }
+    if (!peerLabel.trim()) {
+      notify.error(t('Router client name is required'));
+      return;
+    }
+    setBusy('create-honey-peer');
+    try {
+      const result = await post<{ publicKey: string; name: string; address: string; config: string }>('/api/honey-peers/' + encodeURIComponent(iface), {
+        name: peerLabel.trim(), clientAllowedIps: '0.0.0.0/0',
+      });
+      setPeerServer(iface);
+      setCreatedPeer({ iface, publicKey: result.publicKey, address: result.address, config: result.config });
+      notify.success(t('Honey router peer created'));
+    } catch (err) { notify.error(err); }
+    finally { setBusy(null); }
+  };
 
   const deleteHostProfile = async (p: HostProfile) => {
     const message = t('Remove live routing profile {network}? This removes its policy rules, routes, firewall rules and empty Docker network. WireGuard server interface remains.', { network: p.networkName });
@@ -142,6 +199,30 @@ export default function HoneyRoutingPage({ query }: PageProps) {
     <Page>
       <PageHeader title={t('Docker Routing')} description={t('Create a routing profile for each WireGuard router, apply firewall rules, then attach Docker containers to its network.')} />
       <Card className="gap-4 p-5 shadow-card">
+        <div>
+          <h2 className="font-semibold">{t('Honey dynamic watchdog')}</h2>
+          <p className="text-sm text-muted-foreground">{t('Run a read-only preflight, audit-only dry run, or repair the configured Honey tunnels and routing. Watchdog may start or restart Honey interfaces; it does not touch wg0.')}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'preflight'} onClick={() => runDynamicAction('preflight')}>{t('Preflight')}</Button>
+          <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'dry-run'} onClick={() => runDynamicAction('dry-run')}>{t('Dry run')}</Button>
+          <Button size="sm" disabled={!!dynamicBusy} loading={dynamicBusy === 'watchdog'} onClick={() => runDynamicAction('watchdog')}>{t('Run watchdog')}</Button>
+        </div>
+        {dynamicOutput && <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 text-xs">{dynamicOutput}</pre>}
+      </Card>
+      <Card className="gap-4 p-5 shadow-card">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h2 className="font-semibold">{t('Create Honey WireGuard server')}</h2>
+            <p className="text-sm text-muted-foreground">{t('Creates wg-honey-rN with a server key, /30 tunnel address, UDP port, Table=off, and enables it at boot. Does not modify wg0.')}</p>
+          </div>
+          <div className="flex items-end gap-2">
+            <label className="grid gap-1 text-xs"><span>{t('Router number')}</span><Input type="number" min="1" max="85" value={routerNumber} onChange={(e) => setRouterNumber(e.target.value)} className="w-24" /></label>
+            <Button size="sm" loading={busy === 'create-honey-server'} disabled={!!busy} onClick={createHoneyServer}><Server className="size-4" />{t('Create Honey server')}</Button>
+          </div>
+        </div>
+      </Card>
+      <Card className="gap-4 p-5 shadow-card">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="grid size-9 place-items-center rounded-lg border bg-muted/50"><Server className="size-4" /></span>
@@ -174,6 +255,29 @@ export default function HoneyRoutingPage({ query }: PageProps) {
             ))}
           </div>
         )}
+      </Card>
+      <Card className="gap-4 p-5 shadow-card">
+        <div>
+          <h2 className="font-semibold">{t('Create Honey router peer')}</h2>
+          <p className="text-sm text-muted-foreground">{t('Creates the router peer on the selected Honey server and returns the client configuration and QR. Keep the generated config private.')}</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="grid gap-1.5 text-sm"><span className="font-medium">{t('Honey server')}</span>
+            <select className="h-9 rounded-md border bg-background px-3 text-sm" value={peerServer} onChange={(e) => { setPeerServer(e.target.value); setCreatedPeer(null); }}>
+              <option value="">{t('Select Honey server')}</option>
+              {(inventory.data?.interfaces || []).filter((x) => x.deletable && x.up).map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1.5 text-sm"><span className="font-medium">{t('Router client name')}</span><Input value={peerLabel} onChange={(e) => setPeerLabel(e.target.value)} required /></label>
+          <div className="flex items-end"><Button size="sm" loading={busy === 'create-honey-peer'} disabled={!!busy} onClick={createHoneyPeer}><Network className="size-4" />{t('Create router peer')}</Button></div>
+        </div>
+        {createdPeer && <div className="grid gap-3 rounded-md border p-3 sm:grid-cols-[180px_1fr]">
+          <div className="grid content-start gap-2">
+            <img className="w-full rounded bg-white p-2" src={'/api/honey-peers/' + encodeURIComponent(createdPeer.iface) + '/qr.svg?publicKey=' + encodeURIComponent(createdPeer.publicKey)} alt={t('Honey router WireGuard QR')} />
+            <p className="text-xs text-muted-foreground">{createdPeer.iface} · {createdPeer.address}</p>
+          </div>
+          <label className="grid gap-1.5 text-sm"><span className="font-medium">{t('Router WireGuard configuration')}</span><textarea className="min-h-56 rounded-md border bg-background p-3 font-mono text-xs" readOnly value={createdPeer.config} /></label>
+        </div>}
       </Card>
       <Card className="gap-4 p-5 shadow-card">
         <div className="flex items-center justify-between gap-3">

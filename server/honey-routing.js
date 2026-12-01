@@ -450,6 +450,17 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
 }
 function registerHoneyRoutingRoutes(router, deps) {
   const manager = createHoneyRouting(deps);
+  const dynamicScript = path.join(__dirname, 'scripts', 'wg-honey-dynamic.py');
+  function runDynamic(args) {
+    return new Promise((resolve, reject) => {
+      if (!fs.existsSync(dynamicScript)) return reject(new HttpError(503, 'Managed Honey watchdog script is not installed in this app build'));
+      execFile('python3', [dynamicScript].concat(args), { timeout: 180000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
+        const output = String(stdout || '') + (stderr ? '\\n' + String(stderr) : '');
+        if (err) return reject(new HttpError(409, output.trim() || err.message));
+        resolve({ output: output.trim() });
+      });
+    });
+  }
   let restoreRunning = false;
   const restoreConfiguredProfiles = async () => {
     if (restoreRunning) return;
@@ -471,6 +482,17 @@ function registerHoneyRoutingRoutes(router, deps) {
     host: { linux: process.platform === 'linux', mock: !!deps.config.mock, dockerSocket: fs.existsSync('/var/run/docker.sock') },
   }));
   router.post('/api/honey-routing/host-profiles/:id/delete', (ctx) => manager.deleteHostProfile(ctx.params.id));
+  router.post('/api/honey-routing/dynamic/:action', (ctx) => {
+    const action = String(ctx.params.action || '');
+    if (action === 'preflight') {
+      const iface = String(ctx.body.interfaceName || '').trim();
+      if (iface && !/^wg-honey-r[1-9][0-9]{0,2}$/.test(iface)) throw new HttpError(400, 'Invalid Honey WireGuard interface');
+      return runDynamic(['preflight'].concat(iface ? [iface] : []));
+    }
+    if (action === 'dry-run') return runDynamic(['watchdog', '--dry-run']);
+    if (action === 'watchdog') return runDynamic(['watchdog']);
+    throw new HttpError(404, 'Unknown Honey dynamic action');
+  });
   router.get('/api/honey-routing/inventory', () => manager.inventory());
   router.post('/api/honey-routing/profiles', (ctx) => manager.create(ctx.body));
   router.post('/api/honey-routing/profiles/:id/delete', (ctx) => manager.removeProfile(ctx.params.id, { removeContainers: !!ctx.body.removeContainers }));
