@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRightLeft, CheckCircle2, Container, Network, Play, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ArrowRightLeft, CheckCircle2, Container, Network, Play, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { t } from '@/i18n';
 import { useApiQuery, refreshAll } from '@/lib/query';
 import { post } from '@/lib/api';
@@ -11,14 +11,18 @@ import { Input } from '@/components/ui/input';
 
 type Iface = { id: number; iface: string; address?: string; up?: boolean };
 type Profile = {
-  id: string; name: string; interfaceName: string; subnet: string; gateway: string;
-  bridgeName: string; networkName: string; table: number; priority: number;
-  configured: boolean; setupAt?: number | null; lastError?: string | null;
+  id: string; name: string; interfaceName: string; subnet: string; gateway?: string;
+  bridgeName: string; networkName: string; table: number | string; priority: number;
+  configured: boolean; setupAt?: number | null; lastError?: string | null; imported?: boolean;
+};
+type HostProfile = {
+  id: string; name: string; interfaceName: string; subnet: string; bridgeName: string;
+  networkName: string; table: number | string; priority: number; configured: boolean; imported: true;
 };
 type Container = { ID?: string; Names?: string; Image?: string; Status?: string };
 
 export default function HoneyRoutingPage() {
-  const data = useApiQuery<{ profiles: Profile[]; host: { linux: boolean; mock: boolean; dockerSocket: boolean } }>('/api/honey-routing');
+  const data = useApiQuery<{ profiles: Profile[]; hostProfiles: HostProfile[]; host: { linux: boolean; mock: boolean; dockerSocket: boolean } }>('/api/honey-routing');
   const ifaces = useApiQuery<Iface[]>('/api/interfaces');
   const [profile, setProfile] = useState({
     name: 'Honey-R3', interfaceName: '', subnet: '172.30.173.0/24', gateway: '172.30.173.1',
@@ -31,6 +35,17 @@ export default function HoneyRoutingPage() {
   const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
   const containers = useApiQuery<Container[]>(active ? '/api/honey-routing/profiles/' + active.id + '/containers' : null, { enabled: !!active?.configured, refetchInterval: 10000 });
 
+  const deleteHostProfile = async (p: HostProfile) => {
+    const ok = window.confirm(t('Remove firewall and policy-routing profile for {network}? This does not remove the WireGuard server interface. Docker network must be empty.', { network: p.networkName }));
+    if (!ok) return;
+    setBusy(p.id);
+    try {
+      await post('/api/honey-routing/host-profiles/' + encodeURIComponent(p.id) + '/delete');
+      await refreshAll();
+      notify.success(t('Live routing profile removed'));
+    } catch (err) { notify.error(err); }
+    finally { setBusy(null); }
+  };
   const createProfile = async (e: FormEvent) => {
     e.preventDefault();
     setBusy('profile');
@@ -88,6 +103,27 @@ export default function HoneyRoutingPage() {
           <p className="mt-1 text-muted-foreground">{!data.data.host.linux ? t('This feature requires Linux.') : data.data.host.mock ? t('Routing is disabled in demo/mock mode.') : t('Docker socket is not visible. Run the app on the VPS with Docker access and host network capabilities.')}</p>
         </Card>
       )}
+
+      <Card className="gap-4 p-5 shadow-card">
+        <div className="flex items-center justify-between gap-3">
+          <div><h2 className="font-semibold">{t('Existing live routing profiles')}</h2><p className="text-sm text-muted-foreground">{t('Scanned from Linux policy rules, routing tables and Docker networks. These profiles may have been created outside this UI.')}</p></div>
+          <Button variant="outline" onClick={() => data.refetch()}><RefreshCw className="size-4" />{t('Scan')}</Button>
+        </div>
+        {!data.data?.hostProfiles?.length ? <p className="text-sm text-muted-foreground">{t('No matching live Honeygain routing profiles found.')}</p> : (
+          <div className="grid gap-3">
+            {data.data.hostProfiles.map((p) => (
+              <div key={p.id} className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 font-medium">{p.networkName}<span className="text-xs text-success">{t('Live')}</span></div>
+                  <div className="mt-1 text-xs text-muted-foreground">{p.interfaceName} · {p.subnet} · bridge {p.bridgeName} · table {p.table} · rule {p.priority}</div>
+                  <p className="mt-1 text-xs text-muted-foreground">{t('Removes this profile’s policy rule, routes, matching firewall rules and empty Docker network. WireGuard interface remains.')}</p>
+                </div>
+                <Button variant="outline" loading={busy === p.id} onClick={() => deleteHostProfile(p)}><Trash2 className="size-4" />{t('Delete routing profile')}</Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
 
       <Card className="gap-4 p-5 shadow-card">
         <div className="flex items-center gap-3">
