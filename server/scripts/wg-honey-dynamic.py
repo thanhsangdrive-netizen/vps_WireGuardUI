@@ -268,7 +268,7 @@ def canonical_hooks(info):
 
 def normalize_new(path):
     info = router_info(path)
-    if info['n'] < 6:
+    if info['n'] < 6 and '# WGUI-Honey-managed' not in path.read_text(encoding='utf-8'):
         return False
     data = parse_config(path)
     v = data['values']
@@ -387,10 +387,16 @@ def guard(iface):
         print(f'GUARD: không có {path}; để Preflight kiểm tra.')
         return 0
     info = router_info(path)
-    if info['n'] >= 6:
-        normalize_new(path)
+    text = path.read_text(encoding='utf-8')
+    managed = '# WGUI-Honey-managed' in text
+    if info['n'] < 6 and not managed:
+        print(f'GUARD: giữ nguyên cấu hình legacy {iface}; Preflight sẽ kiểm tra, không tự viết lại R1/R2/R5.')
         return 0
-    print(f'GUARD: giữ nguyên cấu hình legacy {iface}; Preflight sẽ kiểm tra, không tự viết lại R1/R2/R5.')
+    data = parse_config(path)
+    if info['peer_ip'] not in data['peer_allowed'] or '0.0.0.0/0' not in data['peer_allowed']:
+        print(f'WAIT: {iface} chưa có peer router với AllowedIPs cần thiết; chưa chuẩn hóa/đụng route.')
+        return 0
+    normalize_new(path)
     return 0
 
 
