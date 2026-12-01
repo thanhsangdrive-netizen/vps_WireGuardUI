@@ -48,11 +48,11 @@ function readState() {
 function readTelegramEnv() {
   const values = new Map();
   try {
-    for (const line of fs.readFileSync(ENV_FILE, 'utf8').split(/\\r?\\n/)) {
+    for (const line of fs.readFileSync(ENV_FILE, 'utf8').split(/\r?\n/)) {
       const match = /^([A-Z_]+)=(.*)$/.exec(line.trim());
       if (!match) continue;
       let value = match[2].trim();
-      if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1).replace(/\\\\(["\\\\])/g, '$1');
+      if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
       values.set(match[1], value);
     }
   } catch (err) {
@@ -64,12 +64,15 @@ function readTelegramEnv() {
 }
 
 function writeTelegramEnv(token, chatId) {
-  const current = readTelegramEnv().values;
-  for (const name of [...TOKEN_NAMES, ...CHAT_NAMES]) current.delete(name);
-  current.set('TELEGRAM_BOT_TOKEN', token);
-  current.set('TELEGRAM_CHAT_ID', chatId);
-  const quote = (value) => `"${String(value).replace(/\\\\/g, '\\\\\\\\').replace(/"/g, '\\\\"')} "`.replace(/" $/, '"');
-  const content = [...current.entries()].map(([name, value]) => `${name}=${quote(value)}`).join('\\n') + '\\n';
+  let existing = '';
+  try { existing = fs.readFileSync(ENV_FILE, 'utf8'); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+  const aliases = new Set([...TOKEN_NAMES, ...CHAT_NAMES]);
+  const preserved = existing.split(/\r?\n/).filter((line) => {
+    const match = /^([A-Z_]+)=/.exec(line.trim());
+    return !match || !aliases.has(match[1]);
+  }).filter(Boolean);
+  preserved.push(`TELEGRAM_BOT_TOKEN=${token}`, `TELEGRAM_CHAT_ID=${chatId}`);
+  const content = preserved.join('\n') + '\n';
   const tmp = `${ENV_FILE}.tmp-${process.pid}`;
   fs.mkdirSync(path.dirname(ENV_FILE), { recursive: true, mode: 0o700 });
   fs.writeFileSync(tmp, content, { mode: 0o600 });
