@@ -197,13 +197,26 @@ function registerDockerRoutes(router, { config, log = console }) {
     if (!['start', 'stop', 'restart', 'remove'].includes(action)) throw new HttpError(400, 'Unsupported Docker action');
     const c = await inspect('container', id);
     const fullId = String(c.Id || '');
-    if (!validId(fullId) && fullId.length !== 64) throw new HttpError(409, 'Docker returned an invalid container ID');
+    if (!/^[a-f0-9]{64}$/i.test(fullId)) throw new HttpError(409, 'Docker returned an invalid container ID');
     try {
       if (action === 'remove') await runDocker(['rm', '-f', fullId], 120000);
       else await runDocker([action, fullId], action === 'stop' || action === 'restart' ? 120000 : 30000);
     } catch (err) { throw new HttpError(409, 'Docker action failed: ' + err.message); }
     log.info('Docker container ' + action + ': ' + fullId.slice(0, 12));
     return { ok: true, action, id: fullId };
+  });
+
+  router.post('/api/docker/images/pull', async (ctx) => {
+    await ensureAvailable();
+    const reference = String(ctx.body.image || '').trim();
+    if (!reference || reference.length > 256 || !/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$/.test(reference) || reference.includes('..')) {
+      throw new HttpError(400, 'Enter a valid image reference, for example nginx:alpine');
+    }
+    try {
+      const output = await runDocker(['pull', reference], 10 * 60 * 1000, 16 * 1024 * 1024);
+      log.info('Docker image pulled: ' + reference);
+      return { ok: true, image: reference, output: output.slice(-12000) };
+    } catch (err) { throw new HttpError(409, 'Image pull failed: ' + err.message); }
   });
 
   router.post('/api/docker/images/:id/action', async (ctx) => {
