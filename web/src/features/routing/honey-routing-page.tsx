@@ -49,6 +49,7 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [dynamicBusy, setDynamicBusy] = useState<string | null>(null);
   const [dynamicOutput, setDynamicOutput] = useState('');
+  const [dynamicInterface, setDynamicInterface] = useState('wg-honey-r1');
   const [routerNumber, setRouterNumber] = useState('1');
   const [peerServer, setPeerServer] = useState('');
   const [peerLabel, setPeerLabel] = useState('Honey Router');
@@ -59,11 +60,11 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
   const containers = useApiQuery<Container[]>(active ? '/api/honey-routing/profiles/' + active.id + '/containers' : null, { enabled: !!active?.configured, refetchInterval: 10000 });
 
-  const runDynamicAction = async (action: 'preflight' | 'dry-run' | 'watchdog') => {
+  const runDynamicAction = async (action: 'preflight' | 'dry-run' | 'watchdog' | 'fix') => {
     setDynamicBusy(action);
     setDynamicOutput('');
     try {
-      const result = await post<{ output: string }>('/api/honey-routing/dynamic/' + action);
+      const result = await post<{ output: string }>('/api/honey-routing/dynamic/' + action, action === 'fix' ? { interfaceName: dynamicInterface } : {});
       setDynamicOutput(result.output || 'Completed with no output.');
       notify.success(t('Honey watchdog command completed'));
     } catch (err) {
@@ -201,12 +202,19 @@ export default function HoneyRoutingPage({ query }: PageProps) {
       <Card className="gap-4 p-5 shadow-card">
         <div>
           <h2 className="font-semibold">{t('Honey dynamic watchdog')}</h2>
-          <p className="text-sm text-muted-foreground">{t('Run a read-only preflight, audit-only dry run, or repair the configured Honey tunnels and routing. Watchdog may start or restart Honey interfaces; it does not touch wg0.')}</p>
+          <p className="text-sm text-muted-foreground">{t('Run Preflight, repair and start one Honey interface, audit routing, or repair configured Honey tunnels. The repair action backs up and fixes only the selected wg-honey-rN; it never touches wg0.')}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="grid gap-1 text-xs">
+            <span>{t('Honey interface to repair')}</span>
+            <select className="h-9 min-w-44 rounded-md border bg-background px-3 text-sm" value={dynamicInterface} onChange={(e) => setDynamicInterface(e.target.value)}>
+              {(inventory.data?.interfaces || []).filter((x) => x.deletable).map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}
+            </select>
+          </label>
           <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'preflight'} onClick={() => runDynamicAction('preflight')}>{t('Preflight')}</Button>
+          <Button size="sm" disabled={!!dynamicBusy || !dynamicInterface} loading={dynamicBusy === 'fix'} onClick={() => runDynamicAction('fix')}>{t('Fix config & start')}</Button>
           <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'dry-run'} onClick={() => runDynamicAction('dry-run')}>{t('Dry run')}</Button>
-          <Button size="sm" disabled={!!dynamicBusy} loading={dynamicBusy === 'watchdog'} onClick={() => runDynamicAction('watchdog')}>{t('Run watchdog')}</Button>
+          <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'watchdog'} onClick={() => runDynamicAction('watchdog')}>{t('Run watchdog')}</Button>
         </div>
         {dynamicOutput && <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 text-xs">{dynamicOutput}</pre>}
       </Card>

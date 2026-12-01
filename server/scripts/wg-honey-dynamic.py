@@ -266,47 +266,43 @@ def canonical_hooks(info):
     return tprio, up, down
 
 
-def normalize_new(path):
+def normalize_new(path, force=False):
     info = router_info(path)
-    if info['n'] < 6 and '# WGUI-Honey-managed' not in path.read_text(encoding='utf-8'):
+    if not force and info['n'] < 6 and '# WGUI-Honey-managed' not in path.read_text(encoding='utf-8'):
         return False
     data = parse_config(path)
     v = data['values']
     errors = config_collisions(path, info)
     if errors:
         raise RuntimeError('; '.join(errors))
-    if v.get('Address') != info['address']:
-        raise RuntimeError(f'{path.name}: Address phải là {info["address"]}; không tự đổi vì phải khớp Router đầu xa')
-    if v.get('ListenPort') != str(info['port']):
-        raise RuntimeError(f'{path.name}: ListenPort phải là {info["port"]}; không tự đổi vì Router đầu xa phải dùng cùng port')
-    if info['peer_ip'] not in data['peer_allowed'] or '0.0.0.0/0' not in data['peer_allowed']:
-        raise RuntimeError(f'{path.name}: Peer AllowedIPs phải chứa {info["peer_ip"]} và 0.0.0.0/0; cần đối chiếu cấu hình Router đầu xa')
+    current_addresses = [x.strip() for x in (v.get('Address') or '').split(',') if x.strip()]
+    if current_addresses and info['address'] not in current_addresses and info['cidr'] not in current_addresses:
+        raise RuntimeError(f'{path.name}: Address hiện tại không khớp subnet Honey {info["cidr"]}; từ chối tự đổi')
+    if v.get('ListenPort') not in (None, str(info['port'])):
+        raise RuntimeError(f'{path.name}: ListenPort đang là {v["ListenPort"]}, cần {info["port"]}; không tự đổi vì có thể làm client mất kết nối')
 
-    tprio, up, down = canonical_hooks(info)
-    desired = data['text'].splitlines()
-    original = list(desired)
-    sections = parse_sections(data['text'])
-    # Only known PostUp/PostDown command families are auto-managed. Unknown hooks are not discarded.
+    _, up, down = canonical_hooks(info)
     known_prefixes = ('sysctl ', 'ip route ', 'ip -4 route ', 'ip rule ', 'ip -4 rule ', 'iptables ')
     for key in ('PostUp', 'PostDown'):
         for command in data['hooks'][key]:
             if not command.startswith(known_prefixes):
                 raise RuntimeError(f'{path.name}: hook tùy chỉnh chưa được tự động thay thế: {key} = {command[:160]}')
 
-    # Rebuild [Interface] block; preserve all non-hook lines and every [Peer] block.
+    fixed_addresses = list(dict.fromkeys(info['address'] if x == info['cidr'] else x for x in current_addresses))
+    if info['address'] not in fixed_addresses:
+        fixed_addresses.insert(0, info['address'])
+
     result = []
     in_interface = False
     interface_seen = False
     inserted_hooks = False
     seen_keys = set()
-    for raw in desired:
+    for raw in data['text'].splitlines():
         sm = re.match(r'^\s*\[([^]]+)\]\s*$', raw)
         if sm:
             if in_interface and not inserted_hooks:
-                for c in up:
-                    result.append(f'PostUp = {c}')
-                for c in down:
-                    result.append(f'PostDown = {c}')
+                result.extend(f'PostUp = {c}' for c in up)
+                result.extend(f'PostDown = {c}' for c in down)
                 inserted_hooks = True
             in_interface = sm.group(1).strip().lower() == 'interface'
             if in_interface:
@@ -314,68 +310,56 @@ def normalize_new(path):
             result.append(raw)
             continue
         if in_interface:
-            m = re.match(r'^\s*(Table|MTU|SaveConfig|PostUp|PostDown)\s*=.*$', raw, re.I)
+            m = re.match(r'^\s*(Address|ListenPort|Table|MTU|SaveConfig|PostUp|PostDown)\s*=.*$', raw, re.I)
             if m:
                 key = m.group(1).lower()
                 if key in ('postup', 'postdown'):
                     continue
-                if key == 'table':
-                    if key not in seen_keys:
-                        result.append('Table = off')
-                        seen_keys.add(key)
+                if key in seen_keys:
                     continue
-                if key == 'mtu':
-                    if key not in seen_keys:
-                        result.append(f'MTU = {MTU}')
-                        seen_keys.add(key)
-                    continue
-                if key == 'saveconfig':
-                    if key not in seen_keys:
-                        result.append('SaveConfig = false')
-                        seen_keys.add(key)
-                    continue
-            result.append(raw)
-        else:
-            result.append(raw)
+                seen_keys.add(key)
+                if key == 'address':
+                    result.append('Address = ' + ', '.join(fixed_addresses))
+                elif key == 'listenport':
+                    result.append(f'ListenPort = {info["port"]}')
+                elif key == 'table':
+                    result.append('Table = off')
+                elif key == 'mtu':
+                    result.append(f'MTU = {MTU}')
+                elif key == 'saveconfig':
+                    result.append('SaveConfig = false')
+                continue
+        result.append(raw)
+
     if in_interface and not inserted_hooks:
-        # Interface is the final section.
-        for c in up:
-            result.append(f'PostUp = {c}')
-        for c in down:
-            result.append(f'PostDown = {c}')
-        inserted_hooks = True
+        result.extend(f'PostUp = {c}' for c in up)
+        result.extend(f'PostDown = {c}' for c in down)
     if not interface_seen:
         raise RuntimeError(f'{path.name}: thiếu [Interface]')
-    # Ensure required interface keys exist.
-    if 'table' not in seen_keys:
-        idx = next((i + 1 for i, line in enumerate(result) if re.match(r'^\s*\[Interface\]\s*$', line, re.I)), None)
-        if idx is not None:
-            result.insert(idx, 'Table = off')
-            if inserted_hooks:
-                # Inserting before other interface keys is valid WireGuard syntax.
-                pass
-    if 'mtu' not in seen_keys:
-        idx = next((i + 1 for i, line in enumerate(result) if re.match(r'^\s*\[Interface\]\s*$', line, re.I)), None)
-        if idx is not None:
-            result.insert(idx + 1, f'MTU = {MTU}')
-    if 'saveconfig' not in seen_keys:
-        # SaveConfig=false is optional; append within interface before hooks/next section.
-        idx = next((i for i, line in enumerate(result) if line.startswith('PostUp = ')), None)
-        if idx is None:
-            idx = next((i for i, line in enumerate(result) if re.match(r'^\s*\[Peer\]\s*$', line, re.I)), len(result))
-        result.insert(idx, 'SaveConfig = false')
 
+    required = [
+        ('address', 'Address = ' + ', '.join(fixed_addresses)),
+        ('listenport', f'ListenPort = {info["port"]}'),
+        ('table', 'Table = off'),
+        ('mtu', f'MTU = {MTU}'),
+        ('saveconfig', 'SaveConfig = false'),
+    ]
+    header = next(i for i, line in enumerate(result) if re.match(r'^\s*\[Interface\]\s*$', line, re.I))
+    for key, line in required:
+        if key not in seen_keys:
+            result.insert(header + 1, line)
+            header += 1
     new_text = '\n'.join(result).rstrip() + '\n'
     if new_text == data['text']:
         print(f'GUARD: {info["iface"]} đã theo mẫu chuẩn; không cần sửa.')
         return False
     if immutable(path):
         raise RuntimeError(f'{path.name} đang immutable; không tự bỏ khóa chattr +i')
-    backup = backup_file(path, 'dynamic')
+    backup = backup_file(path, 'preflight-fix')
     old = path.stat()
     write_atomic(path, new_text, old)
-    print(f'GUARD: đã chuẩn hóa {info["iface"]}; backup: {backup}')
-    print(f'GUARD: Table=off, MTU={MTU}, ListenPort={info["port"]}, tunnel table={info["table"]}, PostUp/PostDown an toàn.')
+    print(f'FIX: đã chuẩn hóa {info["iface"]}; backup: {backup}')
+    print(f'FIX: Address={info["address"]}, ListenPort={info["port"]}, Table=off, MTU={MTU}, hooks Honey đã cập nhật.')
     return True
 
 
@@ -393,8 +377,8 @@ def guard(iface):
         print(f'GUARD: giữ nguyên cấu hình legacy {iface}; Preflight sẽ kiểm tra, không tự viết lại R1/R2/R5.')
         return 0
     data = parse_config(path)
-    if info['peer_ip'] not in data['peer_allowed'] or '0.0.0.0/0' not in data['peer_allowed']:
-        print(f'WAIT: {iface} chưa có peer router với AllowedIPs cần thiết; chưa chuẩn hóa/đụng route.')
+    if info['peer_ip'] not in data['peer_allowed']:
+        print(f'WAIT: {iface} chưa có peer Router với AllowedIPs {info["peer_ip"]}; không tự tạo peer/key.')
         return 0
     normalize_new(path)
     return 0
@@ -676,10 +660,8 @@ def preflight_one(path):
             errors.append(f'{path.name}: {key} phải là {value} (hiện tại: {v.get(key)!r})')
     if v.get('MTU') != MTU:
         errors.append(f'{path.name}: MTU phải là {MTU} (hiện tại: {v.get("MTU")!r})')
-    if info['peer_ip'] not in data['peer_allowed']:
-        errors.append(f'{path.name}: Peer AllowedIPs thiếu {info["peer_ip"]}')
-    if '0.0.0.0/0' not in data['peer_allowed']:
-        errors.append(f'{path.name}: Peer AllowedIPs thiếu 0.0.0.0/0')
+    # Server-side peer AllowedIPs is the router tunnel /32. The client's
+    # 0.0.0.0/0 belongs on the client and is not required in this server config.
     errors.extend(config_collisions(path, info))
 
     for key in ('PostUp', 'PostDown'):
@@ -694,10 +676,7 @@ def preflight_one(path):
                 default = bool(re.search(r'\b(?:default|0\.0\.0\.0/0)\b', command))
                 tm = re.search(r'\btable\s+(\S+)', command)
                 if not tm:
-                    if default:
-                        errors.append(f'{path.name}: {key} default route thiếu table: {command}')
-                    else:
-                        errors.append(f'{path.name}: {key} ip route thiếu table: {command}')
+                    errors.append(f'{path.name}: {key} default route thiếu table: {command}' if default else f'{path.name}: {key} ip route thiếu table: {command}')
                     continue
                 try:
                     table = int(tm.group(1))
@@ -741,6 +720,48 @@ def preflight_one(path):
         if needle not in down:
             errors.append(f'{path.name}: PostDown thiếu {desc}')
     return errors
+
+
+def fix_and_start(iface):
+    if not re.fullmatch(r'wg-honey-r[1-9][0-9]{0,2}', iface):
+        raise RuntimeError('Chỉ cho phép sửa wg-honey-rN; wg0/wg1 được bảo vệ')
+    path = ROOT / (iface + '.conf')
+    if not path.is_file():
+        raise RuntimeError(f'Không tìm thấy cấu hình {path}')
+    info = router_info(path)
+    if info['n'] > 250:
+        raise RuntimeError('Router number vượt giới hạn')
+    unit = f'wg-quick@{iface}.service'
+    was_active = run(['systemctl', 'is-active', '--quiet', unit]).returncode == 0
+    changed = normalize_new(path, force=True)
+    errors = preflight_one(path)
+    if errors:
+        print(f'FIX CONFIG OK, PREFLIGHT FAILED: {iface}')
+        for e in errors:
+            print(' - ' + e)
+        return 1
+    stripped = run(['wg-quick', 'strip', iface], timeout=20)
+    if stripped.returncode != 0:
+        print(f'FIX CONFIG OK, wg-quick validation failed: {(stripped.stderr or stripped.stdout).strip()}')
+        return 1
+    run(['systemctl', 'enable', unit], timeout=30, check=True)
+    run(['systemctl', 'reset-failed', unit], timeout=15)
+    action = 'restart' if was_active else 'start'
+    started = run(['systemctl', action, unit], timeout=180)
+    if started.returncode != 0:
+        print(f'FIX CONFIG OK, BUT {unit} {action} failed: {(started.stderr or started.stdout).strip()}')
+        return 1
+    if run(['wg', 'show', iface], timeout=15).returncode != 0:
+        print(f'{unit} returned success but {iface} is not visible in wg show')
+        return 1
+    current = parse_config(path)
+    if info['peer_ip'] not in current['peer_allowed']:
+        print(f'FIX PASS: {iface} started; chưa có peer Router {info["peer_ip"]}. Tạo Client/Peer R1 để có traffic.')
+    else:
+        print(f'FIX PASS: {iface} config repaired, Preflight PASS, service {action} thành công.')
+    if changed:
+        print('Backup config được lưu cạnh file WireGuard.')
+    return 0
 
 
 def preflight(requested=None):
@@ -798,12 +819,11 @@ def watchdog(dry=False):
                     print(f'DRY-RUN: chỉ audit {iface}; không sửa config/route/service.')
                 else:
                     guard(iface)
-                # A newly created interface may not have its R1 peer provisioned yet.
-                # Never start/restart it or install routes until the peer carries the
-                # expected tunnel address and default-route AllowedIPs.
+                # Only the server-side router /32 belongs in this peer's AllowedIPs.
+                # 0.0.0.0/0 is configured on the router/client side.
                 current = parse_config(path)
-                if info['peer_ip'] not in current['peer_allowed'] or '0.0.0.0/0' not in current['peer_allowed']:
-                    print(f'WAIT: {iface} is not provisioned with its peer AllowedIPs; leaving service and routes untouched.')
+                if info['peer_ip'] not in current['peer_allowed']:
+                    print(f'WAIT: {iface} has no router peer {info["peer_ip"]}; leaving service and routes untouched.')
                     continue
                 errors = preflight_one(path)
                 if errors:
@@ -861,7 +881,7 @@ def watchdog(dry=False):
 
 def main():
     if len(sys.argv) < 2:
-        print('Usage: wg-honey-dynamic.py {guard|preflight|watchdog} [interface|--dry-run]')
+        print('Usage: wg-honey-dynamic.py {guard|preflight|fix|watchdog} [interface|--dry-run]')
         return 2
     command = sys.argv[1].lower()
     args = sys.argv[2:]
@@ -880,6 +900,11 @@ def main():
             print('Usage: wg-honey-dynamic.py preflight [interface]')
             return 2
         return preflight(args[0] if args else None)
+    if command == 'fix':
+        if len(args) != 1:
+            print('Usage: wg-honey-dynamic.py fix <wg-honey-rN>')
+            return 2
+        return fix_and_start(args[0])
     if command == 'watchdog':
         if args not in ([], ['--dry-run']):
             print('Usage: wg-honey-dynamic.py watchdog [--dry-run]')
