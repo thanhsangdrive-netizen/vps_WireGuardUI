@@ -398,12 +398,6 @@ def ensure_rule(source, table, preferred, low, high):
                 raise RuntimeError(f'Policy rule {source} đang trỏ nhầm bảng: {line}')
     prio = choose_priority(preferred, low, high, source, table)
     run(['ip', '-4', 'rule', 'add', 'priority', str(prio), 'from', source, 'table', str(table)], check=True)
-ubuntu@vpsrecovery:~$
-ubuntu@vpsrecovery:~$
-ubuntu@vpsrecovery:~$
-ubuntu@vpsrecovery:~$
-ubuntu@vpsrecovery:~$
-ubuntu@vpsrecovery:~$ sudo sed -n '401,800p' /usr/local/sbin/wg-honey-dynamic.py
     print(f'REPAIR: thêm ip rule priority {prio} from {source} table {table}')
 
 
@@ -804,7 +798,6 @@ def watchdog(dry=False):
                 print(f'ERROR {iface}: {exc}')
         return 0
 
-ubuntu@vpsrecovery:~$
 
 
 def main():
