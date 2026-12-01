@@ -13,11 +13,12 @@ import networks from './vi-new-networks.js';
 import monitor from './vi-new-monitor.js';
 import settings from './vi-new-settings.js';
 import routing from './vi-new-routing.js';
+import docker from './vi-new-docker.js';
 import server from './vi-server.js';
 
 export default {
   ...server, ...a, ...b, ...c, ...d, ...e, ...f, ...g,
-  ...shell, ...dashboard, ...clients, ...networks, ...monitor, ...settings, ...routing,
+  ...shell, ...dashboard, ...clients, ...networks, ...monitor, ...settings, ...routing, ...docker,
 };
 
 // Pattern keys ("Client "{name}" created") are matched against server messages only from
