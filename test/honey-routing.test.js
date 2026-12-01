@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseCidr, validateProfile } = require('../server/honey-routing');
+const { parseCidr, validateProfile, isDeletableHoneyInterface } = require('../server/honey-routing');
 
 test('parseCidr canonicalizes network and rejects unsupported prefixes', () => {
   assert.deepEqual(parseCidr('172.30.173.14/24'), {
@@ -25,4 +25,14 @@ test('validateProfile rejects gateway outside its subnet', () => {
     name: 'Honey-R3', interfaceName: 'wg-honey-r3', subnet: '172.30.173.0/24',
     gateway: '172.30.174.1', bridgeName: 'br-honey-r3', networkName: 'honey-r3', table: 173,
   }), /Gateway must be a usable IP inside the subnet/);
+});
+
+test('Honey server deletion allowlist only permits wg-honey-rN and protects wg0', () => {
+  assert.equal(isDeletableHoneyInterface('wg-honey-r1'), true);
+  assert.equal(isDeletableHoneyInterface('wg-honey-r7'), true);
+  assert.equal(isDeletableHoneyInterface('wg-honey-r250'), true);
+  assert.equal(isDeletableHoneyInterface('wg0'), false);
+  assert.equal(isDeletableHoneyInterface('wg-honey-r1-extra'), false);
+  assert.equal(isDeletableHoneyInterface('../wg-honey-r1'), false);
+  assert.equal(isDeletableHoneyInterface('wg-honey-r0'), false);
 });
