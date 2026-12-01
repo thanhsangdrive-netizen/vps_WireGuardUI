@@ -491,7 +491,7 @@ if [[ -f "$DYNAMIC_SRC" ]]; then
 # wgui-managed-honey-preflight-v1
 set -eu
 iface="${1:-}"
-if ! printf '%s\\n' "$iface" | grep -Eq '^wg-honey-r([1-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|250)
+if ! printf '%s\n' "$iface" | grep -Eq '^wg-honey-r([1-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|250)
 # It is a no-op when no wg-honey-rN configs exist; it never touches wg0.
 if [[ -x "$DYNAMIC_DST" && -x /usr/bin/python3 ]]; then
   cat > "$HONEY_WATCHDOG_UNIT" <<EOF
