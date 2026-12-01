@@ -189,6 +189,36 @@ function registerDockerRoutes(router, { config, log = console }) {
     } catch (err) { throw new HttpError(409, 'Could not read container logs: ' + err.message); }
   });
 
+  router.post('/api/docker/containers/create', async (ctx) => {
+    await ensureAvailable();
+    const body = ctx.body || {};
+    const name = String(body.name || '').trim();
+    const image = String(body.image || '').trim();
+    const restart = String(body.restart || 'unless-stopped');
+    const hostPort = String(body.hostPort || '').trim();
+    const containerPort = String(body.containerPort || '').trim();
+    if (!safeName(name)) throw new HttpError(400, 'Container name must use letters, numbers, dot, underscore or hyphen');
+    if (!image || image.length > 256 || !/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]*$/.test(image) || image.includes('..')) {
+      throw new HttpError(400, 'Enter a valid Docker image reference');
+    }
+    if (!['no', 'always', 'unless-stopped', 'on-failure'].includes(restart)) throw new HttpError(400, 'Invalid restart policy');
+    if (!!hostPort !== !!containerPort) throw new HttpError(400, 'Enter both host and container ports');
+    const args = ['run', '-d', '--name', name, '--restart', restart];
+    if (hostPort && containerPort) {
+      if (!/^\d{1,5}$/.test(hostPort) || !/^\d{1,5}(?:\/(?:tcp|udp))?$/.test(containerPort)
+        || Number(hostPort) < 1 || Number(hostPort) > 65535 || Number(containerPort.split('/')[0]) < 1 || Number(containerPort.split('/')[0]) > 65535) {
+        throw new HttpError(400, 'Ports must be between 1 and 65535');
+      }
+      args.push('-p', hostPort + ':' + containerPort);
+    }
+    args.push(image);
+    try {
+      const id = await runDocker(args, 5 * 60 * 1000);
+      log.info('Docker container created: ' + id.slice(0, 12) + ' (' + name + ')');
+      return { ok: true, id, name, image };
+    } catch (err) { throw new HttpError(409, 'Could not create container: ' + err.message); }
+  });
+
   router.post('/api/docker/containers/:id/action', async (ctx) => {
     await ensureAvailable();
     const id = String(ctx.params.id || '');
