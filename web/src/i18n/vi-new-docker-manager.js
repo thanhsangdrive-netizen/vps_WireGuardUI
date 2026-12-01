@@ -81,6 +81,5 @@ export default {
   'Enter an image name, for example nginx:alpine': 'Nhập tên image, ví dụ nginx:alpine',
   'Image name, e.g. nginx:alpine': 'Tên image, ví dụ nginx:alpine',
   'Pull image': 'Tải image',
-  'Enter an image name, for example nginx:alpine': 'Nhập tên image, ví dụ nginx:alpine',
   'Image pulled: {image}': 'Đã tải image: {image}',
 };
