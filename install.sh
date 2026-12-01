@@ -853,21 +853,6 @@ if [[ -f /var/run/reboot-required ]]; then
   printf '    %sRun "sudo reboot" at a quiet time. Devices reconnect on their own.%s\n' "$DIM" "$RESET"
 fi
 printf '    %sLogs: journalctl -u wireguard-ui -f   ·   Update: sudo bash %s/install.sh%s\n\n' "$DIM" "$INSTALL_DIR" "$RESET"
-; then
-  echo "Honey preflight: expected a valid wg-honey-rN interface" >&2
-  exit 2
-fi
-exec /usr/bin/python3 /usr/local/sbin/wg-honey-dynamic.py preflight "$iface"
-PREFLIGHT_EOF
-    chown root:root "$PREFLIGHT_DST"
-    chmod 750 "$PREFLIGHT_DST"
-    systemctl daemon-reload
-    ok "wg-quick Honey preflight synced to managed Preflight source"
-  else
-    warn "python3 is missing; Honey dynamic watchdog and preflight cannot run."
-  fi
-fi
-
 # Install a persistent watchdog timer for the managed Honey dynamic script.
 # It is a no-op when no wg-honey-rN configs exist; it never touches wg0.
 if [[ -x "$DYNAMIC_DST" && -x /usr/bin/python3 ]]; then
