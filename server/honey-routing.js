@@ -425,7 +425,21 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
 }
 function registerHoneyRoutingRoutes(router, deps) {
   const manager = createHoneyRouting(deps);
-  manager.restore().catch((e) => deps.log?.warn?.('Docker routing restore failed: ' + e.message));
+  let restoreRunning = false;
+  const restoreConfiguredProfiles = async () => {
+    if (restoreRunning) return;
+    restoreRunning = true;
+    try { await manager.restore(); }
+    finally { restoreRunning = false; }
+  };
+  // Docker and wg-honey interfaces may start after the UI during boot. Retry
+  // restore periodically; the boot guard prevents container WAN leaks until
+  // source-policy routes are ready.
+  restoreConfiguredProfiles().catch((e) => deps.log?.warn?.('Docker routing restore failed: ' + e.message));
+  const restoreTimer = setInterval(() => {
+    restoreConfiguredProfiles().catch((e) => deps.log?.warn?.('Docker routing retry failed: ' + e.message));
+  }, 30000);
+  restoreTimer.unref?.();
   router.get('/api/honey-routing', async () => ({
     profiles: manager.list(),
     hostProfiles: await manager.scanHostProfiles(),
