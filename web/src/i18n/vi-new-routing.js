@@ -82,7 +82,7 @@ export default {
   'Creates wg-honey-rN with a server key, /30 tunnel address, UDP port, Table=off, and enables it at boot. Does not modify wg0.': 'Tạo wg-honey-rN với key server, địa chỉ tunnel /30, cổng UDP, Table=off và bật tự khởi động. Không chỉnh sửa wg0.',
   'Router number': 'Số router',
   'Create Honey server': 'Tạo server Honey',
-  'Router number must be between 1 and 250': 'Số router phải từ 1 đến 250',
+  'Router number must be between 1 and 85': 'Số router phải từ 1 đến 85',
   'Created {iface} on UDP {port}': 'Đã tạo {iface} trên UDP {port}',
   'Create Honey router peer': 'Tạo peer router Honey',
   'Creates the router peer on the selected Honey server and returns the client configuration and QR. Keep the generated config private.': 'Tạo peer router trên server Honey đã chọn và trả về cấu hình client cùng QR. Giữ kín file cấu hình được tạo.',
