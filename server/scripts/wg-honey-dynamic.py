@@ -1009,6 +1009,27 @@ def fix_config_only(iface):
     return 0
 
 
+def dump_settings(iface):
+    if not re.fullmatch(r'wg-honey-r[1-9][0-9]{0,2}', iface):
+        raise RuntimeError('Chỉ cho phép đọc wg-honey-rN; wg0/wg1 được bảo vệ')
+    path = ROOT / (iface + '.conf')
+    if not path.is_file():
+        raise RuntimeError(f'Không tìm thấy cấu hình {path}')
+    data = parse_config(path)
+    v = data['values']
+    print(json.dumps({
+        'iface': iface,
+        'path': str(path),
+        'address': v.get('Address'),
+        'listenPort': v.get('ListenPort'),
+        'table': v.get('Table'),
+        'mtu': v.get('MTU'),
+        'postUp': data['hooks'].get('PostUp', []),
+        'postDown': data['hooks'].get('PostDown', []),
+    }, separators=(',', ':')))
+    return 0
+
+
 def verify_started(iface):
     if not re.fullmatch(r'wg-honey-r[1-9][0-9]{0,2}', iface):
         raise RuntimeError('Chỉ cho phép kiểm tra wg-honey-rN; wg0/wg1 được bảo vệ')
@@ -1046,7 +1067,7 @@ def verify_started(iface):
 
 def main():
     if len(sys.argv) < 2:
-        print('Usage: wg-honey-dynamic.py {guard|preflight|fix-config|fix|verify|watchdog} [interface|--dry-run]')
+        print('Usage: wg-honey-dynamic.py {guard|preflight|fix-config|settings|fix|verify|watchdog} [interface|--dry-run]')
         return 2
     command = sys.argv[1].lower()
     args = sys.argv[2:]
@@ -1070,6 +1091,11 @@ def main():
             print('Usage: wg-honey-dynamic.py fix-config <wg-honey-rN>')
             return 2
         return fix_config_only(args[0])
+    if command == 'settings':
+        if len(args) != 1:
+            print('Usage: wg-honey-dynamic.py settings <wg-honey-rN>')
+            return 2
+        return dump_settings(args[0])
     if command == 'verify':
         if len(args) != 1:
             print('Usage: wg-honey-dynamic.py verify <wg-honey-rN>')
