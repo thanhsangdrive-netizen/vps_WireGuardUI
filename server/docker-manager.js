@@ -110,6 +110,56 @@ function registerDockerRoutes(router, { config, log = console }) {
     };
   });
 
+  router.get('/api/docker/compose', async () => {
+    const version = await ensureAvailable();
+    let raw;
+    try { raw = await runDocker(['compose', 'ls', '--all', '--format', 'json'], 30000); }
+    catch (err) {
+      return { version, available: false, projects: [], error: 'Docker Compose is unavailable: ' + err.message };
+    }
+    let rows = [];
+    try {
+      const parsed = JSON.parse(raw || '[]');
+      rows = Array.isArray(parsed) ? parsed : [parsed];
+    } catch { rows = parseJsonLines(raw); }
+    const projects = rows.slice(0, 300).map((p) => ({
+      name: String(p.Name || p.name || ''),
+      status: String(p.Status || p.status || ''),
+      configFiles: String(p.ConfigFiles || p.configFiles || ''),
+    })).filter((p) => safeName(p.name));
+    return { version, available: true, projects };
+  });
+
+  router.post('/api/docker/compose/:name/action', async (ctx) => {
+    await ensureAvailable();
+    const name = String(ctx.params.name || '');
+    if (!safeName(name)) throw new HttpError(400, 'Invalid Compose project name');
+    const action = String(ctx.body.action || '');
+    if (!['up', 'stop', 'restart', 'down'].includes(action)) throw new HttpError(400, 'Unsupported Compose action');
+    let raw;
+    try { raw = await runDocker(['compose', 'ls', '--all', '--format', 'json'], 30000); }
+    catch (err) { throw new HttpError(503, 'Docker Compose is unavailable: ' + err.message); }
+    let projects;
+    try { projects = JSON.parse(raw || '[]'); } catch { projects = parseJsonLines(raw); }
+    if (!Array.isArray(projects)) projects = [projects];
+    const project = projects.find((p) => String(p.Name || p.name || '') === name);
+    if (!project) throw new HttpError(404, 'Compose project not found');
+    const configFiles = String(project.ConfigFiles || project.configFiles || '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (!configFiles.length || configFiles.length > 20 || configFiles.some((p) => !p.startsWith('/'))) {
+      throw new HttpError(409, 'Compose project does not expose valid absolute config file paths');
+    }
+    const args = ['compose', '--project-name', name];
+    for (const file of configFiles) args.push('--file', file);
+    if (action === 'up') args.push('up', '-d');
+    else if (action === 'down') args.push('down'); // deliberately omit --volumes
+    else args.push(action);
+    try {
+      const output = await runDocker(args, 10 * 60 * 1000, 16 * 1024 * 1024);
+      log.warn('Docker Compose project ' + action + ': ' + name);
+      return { ok: true, action, name, output: output.slice(-12000) };
+    } catch (err) { throw new HttpError(409, 'Compose action failed: ' + err.message); }
+  });
+
   router.get('/api/docker/images', async () => {
     const version = await ensureAvailable();
     const rows = await list(['image', 'ls', '--no-trunc', '--format', '{{json .}}'], 'images');
