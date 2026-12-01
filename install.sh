@@ -23,6 +23,8 @@ ENV_FILE="$CONF_DIR/wireguard-ui.env"
 PW_FILE="$CONF_DIR/admin-password"
 UNIT_FILE="/etc/systemd/system/wireguard-ui.service"
 GUARD_UNIT="/etc/systemd/system/wgui-honey-routing-guard.service"
+HONEY_WATCHDOG_UNIT="/etc/systemd/system/wg-honey-dynamic-watchdog.service"
+HONEY_WATCHDOG_TIMER="/etc/systemd/system/wg-honey-dynamic-watchdog.timer"
 DOCKER_DROPIN="/etc/systemd/system/docker.service.d/10-wgui-honey-routing-guard.conf"
 CADDY_UNIT="/etc/systemd/system/wireguard-ui-caddy.service"
 CADDY_FILE="/etc/caddy/wireguard-ui.Caddyfile"
@@ -147,6 +149,9 @@ if [[ "$ACTION" == "uninstall" ]]; then
   step "Removing WireGuard UI"
   systemctl disable --now wireguard-ui.service 2>/dev/null || true
   systemctl disable --now wgui-honey-routing-guard.service 2>/dev/null || true
+  systemctl disable --now wg-honey-dynamic-watchdog.timer 2>/dev/null || true
+  systemctl disable --now wg-honey-dynamic-watchdog.service 2>/dev/null || true
+  rm -f "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER"
   rm -f "$GUARD_UNIT" "$DOCKER_DROPIN"
   rmdir /etc/systemd/system/docker.service.d 2>/dev/null || true
   # Every interface whose config this tool generated
@@ -187,7 +192,7 @@ if [[ "$ACTION" == "uninstall" ]]; then
       if [[ $PURGE -eq 1 ]]; then userdel caddy 2>/dev/null; rm -rf /var/lib/caddy; fi
     fi
   fi
-  rm -f "$UNIT_FILE" "$GUARD_UNIT" "$DOCKER_DROPIN" /etc/sysctl.d/99-wireguard-ui.conf
+  rm -f "$UNIT_FILE" "$GUARD_UNIT" "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER" "$DOCKER_DROPIN" /etc/sysctl.d/99-wireguard-ui.conf
   rm -rf "$INSTALL_DIR"
   systemctl daemon-reload
   if [[ $PURGE -eq 1 ]]; then
@@ -476,6 +481,40 @@ if [[ -f "$DYNAMIC_SRC" ]]; then
   else
     warn "python3 is missing; Honey dynamic watchdog is copied but cannot run."
   fi
+fi
+
+# Install a persistent watchdog timer for the managed Honey dynamic script.
+# It is a no-op when no wg-honey-rN configs exist; it never touches wg0.
+if [[ -x "$DYNAMIC_DST" && -x /usr/bin/python3 ]]; then
+  cat > "$HONEY_WATCHDOG_UNIT" <<EOF
+[Unit]
+Description=Managed Honey WireGuard dynamic watchdog
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 $DYNAMIC_DST watchdog
+User=root
+Group=root
+EOF
+  cat > "$HONEY_WATCHDOG_TIMER" <<EOF
+[Unit]
+Description=Run managed Honey WireGuard watchdog periodically
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=60s
+RandomizedDelaySec=10s
+Persistent=true
+Unit=wg-honey-dynamic-watchdog.service
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now wg-honey-dynamic-watchdog.timer >/dev/null 2>&1
+  ok "Managed Honey watchdog timer enabled (boot + every 60 seconds)"
 fi
 
 # --------------------------------------------------------------- settings
