@@ -13,6 +13,7 @@ const connect = require('./connect');
 const { exitOnline } = require('./exit');
 const wgLib = require('./wireguard');
 const { registerHoneyRoutingRoutes } = require('./honey-routing');
+const { registerDockerRoutes } = require('./docker-manager');
 const { MIN, HOUR, DAY } = require('./store');
 
 const RANGES = {
@@ -38,6 +39,7 @@ function registerRoutes(router, { config, store, vpn, collector, updater = null,
   const guard = auth.createLoginGuard();
   const sso = createSso({ store, config, log });
   registerHoneyRoutingRoutes(router, { config, vpn, store, log });
+  registerDockerRoutes(router, { config, log });
 
   async function applySafe(opts) {
     try {
