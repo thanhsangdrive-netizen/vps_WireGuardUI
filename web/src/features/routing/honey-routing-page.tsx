@@ -74,8 +74,8 @@ export default function HoneyRoutingPage({ query }: PageProps) {
 
   const createHoneyServer = async () => {
     const n = Number(routerNumber);
-    if (!Number.isInteger(n) || n < 1 || n > 250) {
-      notify.error(t('Router number must be between 1 and 250'));
+    if (!Number.isInteger(n) || n < 1 || n > 85) {
+      notify.error(t('Router number must be between 1 and 85'));
       return;
     }
     setBusy('create-honey-server');
@@ -217,7 +217,7 @@ export default function HoneyRoutingPage({ query }: PageProps) {
             <p className="text-sm text-muted-foreground">{t('Creates wg-honey-rN with a server key, /30 tunnel address, UDP port, Table=off, and enables it at boot. Does not modify wg0.')}</p>
           </div>
           <div className="flex items-end gap-2">
-            <label className="grid gap-1 text-xs"><span>{t('Router number')}</span><Input type="number" min="1" max="250" value={routerNumber} onChange={(e) => setRouterNumber(e.target.value)} className="w-24" /></label>
+            <label className="grid gap-1 text-xs"><span>{t('Router number')}</span><Input type="number" min="1" max="85" value={routerNumber} onChange={(e) => setRouterNumber(e.target.value)} className="w-24" /></label>
             <Button size="sm" loading={busy === 'create-honey-server'} disabled={!!busy} onClick={createHoneyServer}><Server className="size-4" />{t('Create Honey server')}</Button>
           </div>
         </div>
