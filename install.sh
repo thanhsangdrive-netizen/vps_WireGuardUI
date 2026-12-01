@@ -459,6 +459,25 @@ APP_VERSION="$(app_version "$INSTALL_DIR/app")"
 APP_COMMIT="$(app_commit "$INSTALL_DIR/app")"
 ok "WireGuard UI v${APP_VERSION:-?}${APP_COMMIT:+ (build $APP_COMMIT)}"
 
+# Keep the Honey dynamic watchdog source in sync with the installed app.
+# Preserve the previous host copy before replacing it; existing wrappers and
+# systemd/cron callers continue to use the same stable path.
+DYNAMIC_SRC="$INSTALL_DIR/app/server/scripts/wg-honey-dynamic.py"
+DYNAMIC_DST="/usr/local/sbin/wg-honey-dynamic.py"
+if [[ -f "$DYNAMIC_SRC" ]]; then
+  if [[ -f "$DYNAMIC_DST" ]] && ! cmp -s "$DYNAMIC_SRC" "$DYNAMIC_DST"; then
+    cp -a "$DYNAMIC_DST" "$DYNAMIC_DST.bak-$(date +%Y%m%d-%H%M%S)"
+    chmod 700 "$DYNAMIC_DST.bak-"* 2>/dev/null || true
+  fi
+  install -o root -g root -m 750 "$DYNAMIC_SRC" "$DYNAMIC_DST"
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -m py_compile "$DYNAMIC_DST" || die "Managed Honey watchdog Python source failed syntax validation."
+    ok "Managed Honey dynamic watchdog installed (existing wrapper path preserved)"
+  else
+    warn "python3 is missing; Honey dynamic watchdog is copied but cannot run."
+  fi
+fi
+
 # --------------------------------------------------------------- settings
 step "Configuring"
 mkdir -p "$DATA_DIR" "$CONF_DIR" /etc/wireguard
