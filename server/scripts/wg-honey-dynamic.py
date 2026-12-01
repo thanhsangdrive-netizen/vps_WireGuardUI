@@ -13,12 +13,58 @@ import subprocess
 from pathlib import Path
 from datetime import datetime
 
-ROOT = Path('/etc/wireguard')
+ROOT = Path(os.environ.get('WG_HONEY_ROOT', '/etc/wireguard'))
 RT_TABLES = Path('/etc/iproute2/rt_tables')
-UPLINK = 'enp0s6'
-GATEWAY = '10.0.0.1'
-UPLINK_NET = '10.0.0.0/24'
+# Host uplink is detected from the main IPv4 default route. Optional env overrides
+# allow unusual VPS routing; never silently fall back to a stale NIC/gateway.
+UPLINK = os.environ.get('WG_HONEY_UPLINK', '').strip()
+GATEWAY = os.environ.get('WG_HONEY_GATEWAY', '').strip()
+UPLINK_NET = os.environ.get('WG_HONEY_UPLINK_NET', '').strip()
 MTU = '1420'
+
+
+def configure_host_network():
+    global UPLINK, GATEWAY, UPLINK_NET
+    if UPLINK and GATEWAY and UPLINK_NET:
+        if not re.fullmatch(r'[a-zA-Z0-9_.:-]{1,15}', UPLINK):
+            raise RuntimeError('WG_HONEY_UPLINK không hợp lệ')
+        return
+    routes = run(['ip', '-4', 'route', 'show', 'default'], timeout=10)
+    if routes.returncode != 0:
+        raise RuntimeError('Không đọc được IPv4 default route; đặt WG_HONEY_UPLINK/GATEWAY/UPLINK_NET trong environment')
+    candidate = None
+    for line in routes.stdout.splitlines():
+        parts = line.split()
+        if 'default' not in parts or 'dev' not in parts:
+            continue
+        dev = parts[parts.index('dev') + 1]
+        if dev.startswith(('wg-honey-', 'wg0', 'docker', 'br-', 'veth')):
+            continue
+        gateway = parts[parts.index('via') + 1] if 'via' in parts else ''
+        if gateway:
+            candidate = (dev, gateway)
+            break
+    if not candidate:
+        raise RuntimeError('Không xác định được uplink/gateway an toàn từ default route; watchdog không sửa route')
+    if not UPLINK:
+        UPLINK = candidate[0]
+    if not GATEWAY:
+        GATEWAY = candidate[1]
+    if not UPLINK_NET:
+        connected = run(['ip', '-4', 'route', 'show', 'dev', UPLINK], timeout=10)
+        networks = []
+        if connected.returncode == 0:
+            for line in connected.stdout.splitlines():
+                parts = line.split()
+                if not parts or parts[0] == 'default' or '/' not in parts[0]:
+                    continue
+                if 'scope' in parts and parts[parts.index('scope') + 1] == 'link':
+                    networks.append(parts[0])
+        if not networks:
+            raise RuntimeError(f'Không xác định được connected subnet cho uplink {UPLINK}; đặt WG_HONEY_UPLINK_NET')
+        UPLINK_NET = networks[0]
+    if not re.fullmatch(r'[a-zA-Z0-9_.:-]{1,15}', UPLINK) or not GATEWAY or '/' not in UPLINK_NET:
+        raise RuntimeError('Host uplink configuration không hợp lệ')
 
 
 def run(args, timeout=30, check=False):
@@ -813,6 +859,11 @@ def main():
         return 2
     command = sys.argv[1].lower()
     args = sys.argv[2:]
+    try:
+        configure_host_network()
+    except Exception as exc:
+        print(f'HOST NETWORK BLOCKED: {exc}')
+        return 2
     if command == 'guard':
         if len(args) != 1:
             print('Usage: wg-honey-dynamic.py guard <interface>')
