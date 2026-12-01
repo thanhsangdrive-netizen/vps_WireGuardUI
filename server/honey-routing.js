@@ -379,7 +379,32 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     setup: (id) => setup(getProfile(id)),
     async restore() {
       for (const p of profiles.filter((x) => x.configured)) {
-        try { await setup(p); } catch (e) { log.warn?.('Could not restore Docker routing profile ' + p.name + ': ' + e.message); }
+        try {
+          // Avoid re-applying healthy profiles every retry interval. A reboot or
+          // wg-quick restart removes kernel routes/rules, so the checks below
+          // detect that and re-run the idempotent setup.
+          if (fs.existsSync('/sys/class/net/' + p.interfaceName)) {
+            const [routes, rules] = await Promise.all([
+              run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => ''),
+              run('ip', ['-4', 'rule', 'show']).catch(() => ''),
+            ]);
+            const routeLines = routes.split('\\n').filter(Boolean);
+            const hasDefault = routeLines.some((line) => line.trim() === 'default dev ' + p.interfaceName);
+            const hasConnected = routeLines.some((line) => line.trim() === p.subnet + ' dev ' + p.bridgeName);
+            const hasPolicy = rules.split('\\n').some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
+            if (hasDefault && hasConnected && hasPolicy) {
+              await docker(['network', 'inspect', p.networkName]);
+              continue;
+            }
+          } else {
+            // The interface can start after the UI. The periodic retry below
+            // will restore it when wg-quick@wg-honey-rN becomes active.
+            continue;
+          }
+          await setup(p);
+        } catch (e) {
+          log.warn?.('Could not restore Docker routing profile ' + p.name + ': ' + e.message);
+        }
       }
     },
     async containers(id) {
