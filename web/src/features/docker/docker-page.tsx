@@ -106,9 +106,9 @@ export default function DockerPage(_props: PageProps) {
       } />
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         <StatCard icon={Container} label={t('Containers running')} value={fmtNum(s.running)} sub={t('{count} stopped', { count: fmtNum(s.stopped) })} />
-        <StatCard icon={ImageIcon} label={t('Images')} value={fmtNum(s.images)} detail={t('Local image store')} />
-        <StatCard icon={Network} label={t('Networks')} value={fmtNum(s.networks)} detail={t('Docker networks')} />
-        <StatCard icon={Database} label={t('Volumes')} value={fmtNum(s.volumes)} detail={t('Persistent storage')} />
+        <StatCard icon={ImageIcon} label={t('Images')} value={fmtNum(s.images)} sub={t('Local image store')} />
+        <StatCard icon={Network} label={t('Networks')} value={fmtNum(s.networks)} sub={t('Docker networks')} />
+        <StatCard icon={Database} label={t('Volumes')} value={fmtNum(s.volumes)} sub={t('Persistent storage')} />
       </div>
 
       <Card className="gap-3 p-4 shadow-card">
@@ -117,7 +117,7 @@ export default function DockerPage(_props: PageProps) {
             <span className="grid size-9 place-items-center rounded-lg border bg-muted/50"><Server className="size-4" /></span>
             <div>
               <p className="font-semibold">{o.host.name || t('Docker host')}</p>
-              <p className="text-xs text-muted-foreground">{t('Engine')} {o.version} · {o.host.os || 'Linux'} · {o.host.architecture || ''-''}</p>
+              <p className="text-xs text-muted-foreground">{t('Engine')} {o.version} · {o.host.os || 'Linux'} · {o.host.architecture || '-'}</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
