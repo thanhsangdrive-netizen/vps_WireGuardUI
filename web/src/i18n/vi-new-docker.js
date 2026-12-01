@@ -1,0 +1,23 @@
+// Vietnamese strings for Docker host management.
+export default {
+  'Docker': 'Docker',
+  'Inspect and control Docker containers on this VPS. Container removal does not delete Docker volumes.': 'Xem và điều khiển container Docker trên VPS này. Xóa container không xóa Docker volume.',
+  'Docker containers': 'Các container Docker',
+  'Docker Engine {version} · {count} containers': 'Docker Engine {version} · {count} container',
+  'Loading Docker inventory…': 'Đang tải danh sách Docker…',
+  'Refresh': 'Làm mới',
+  'Before removing containers': 'Trước khi xóa container',
+  'Remove Docker container "{name}"? The container will be force-removed. Its named volumes and bind-mounted host files are not deleted, but data stored only in the container writable layer will be lost.': 'Xóa container Docker "{name}"? Container sẽ bị xóa cưỡng bức. Volume và thư mục bind mount trên host không bị xóa, nhưng dữ liệu chỉ nằm trong lớp ghi của container sẽ mất.',
+  'Removing a container is permanent. Data in its writable layer is lost. Docker volumes and host bind mounts are retained. This page does not delete images, networks or volumes.': 'Xóa container là thao tác không thể hoàn tác. Dữ liệu trong lớp ghi của container sẽ mất. Docker volume và bind mount trên host được giữ nguyên. Trang này không xóa image, network hoặc volume.',
+  'No Docker containers found': 'Không tìm thấy container Docker',
+  'Docker is available, but there are no containers on this VPS.': 'Docker hoạt động nhưng VPS hiện không có container nào.',
+  'Unknown': 'Không rõ',
+  'Created': 'Tạo lúc',
+  'Stop': 'Dừng',
+  'Restart': 'Khởi động lại',
+  'Start': 'Khởi động',
+  'Remove': 'Xóa container',
+  'Command': 'Lệnh chạy',
+  'Only the first 500 containers are shown.': 'Chỉ hiển thị 500 container đầu tiên.',
+  'Docker container {name}: {action}': 'Container Docker {name}: {action}',
+};
