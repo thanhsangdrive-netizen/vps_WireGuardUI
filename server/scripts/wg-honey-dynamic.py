@@ -1,0 +1,807 @@
+#!/usr/bin/env python3
+import os
+import re
+import sys
+import json
+import time
+import shlex
+import shutil
+import fcntl
+import stat
+import tempfile
+import subprocess
+from pathlib import Path
+from datetime import datetime
+
+ROOT = Path('/etc/wireguard')
+RT_TABLES = Path('/etc/iproute2/rt_tables')
+UPLINK = 'enp0s6'
+GATEWAY = '10.0.0.1'
+UPLINK_NET = '10.0.0.0/24'
+MTU = '1420'
+
+
+def run(args, timeout=30, check=False):
+    try:
+        p = subprocess.run(args, text=True, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=timeout)
+        if check and p.returncode != 0:
+            raise RuntimeError((p.stderr or p.stdout or f'failed: {args}').strip())
+        return p
+    except Exception as exc:
+        if check:
+            raise
+        class Failed:
+            returncode = 1
+            stdout = ''
+            stderr = str(exc)
+        return Failed()
+
+
+def out(args, timeout=15):
+    p = run(args, timeout)
+    return p.stdout.strip() if p.returncode == 0 else ''
+
+
+def parse_sections(text):
+    sections = []
+    current = None
+    for raw in text.splitlines():
+        m = re.match(r'^\s*\[([^]]+)\]\s*$', raw)
+        if m:
+            current = {'name': m.group(1).strip(), 'lines': []}
+            sections.append(current)
+        elif current is not None:
+            current['lines'].append(raw)
+    return sections
+
+
+def get_values(lines, key):
+    vals = []
+    for line in lines:
+        m = re.match(r'^\s*' + re.escape(key) + r'\s*=\s*(.*?)\s*$', line, re.I)
+        if m:
+            vals.append(m.group(1).strip())
+    return vals
+
+
+def parse_config(path):
+    text = path.read_text(encoding='utf-8')
+    sections = parse_sections(text)
+    interfaces = [s for s in sections if s['name'].lower() == 'interface']
+    if len(interfaces) != 1:
+        raise ValueError(f'{path.name}: cần đúng một [Interface]')
+    iface_lines = interfaces[0]['lines']
+    values = {}
+    for key in ('Address', 'ListenPort', 'Table', 'MTU', 'SaveConfig'):
+        vals = get_values(iface_lines, key)
+        values[key] = vals[-1] if vals else None
+    peer_allowed = []
+    for sec in sections:
+        if sec['name'].lower() == 'peer':
+            for value in get_values(sec['lines'], 'AllowedIPs'):
+                peer_allowed.extend(x.strip() for x in value.split(',') if x.strip())
+    hooks = {'PostUp': [], 'PostDown': []}
+    for key in hooks:
+        hooks[key] = get_values(iface_lines, key)
+    return {'text': text, 'sections': sections, 'interface_lines': iface_lines,
+            'values': values, 'peer_allowed': peer_allowed, 'hooks': hooks}
+
+
+def router_info(path):
+    m = re.fullmatch(r'wg-honey-r([0-9]+)\.conf', path.name)
+    if not m:
+        raise ValueError(f'Tên file không đúng quy ước: {path.name}')
+    n = int(m.group(1))
+    x = 170 + n
+    addr = f'10.78.{x}.1/30'
+    cidr = f'10.78.{x}.0/30'
+    peer_ip = f'10.78.{x}.2/32'
+    port = 51820 + n
+    docker_subnet = f'172.30.{x}.0/24'
+    network = f'honey-r{n}'
+    bridge = f'br-honey-r{n}'
+    table = x
+    docker_table = 1000 + x
+    docker_priority = 1000 + n
+    tunnel_priority = 30000 + n
+    return {'n': n, 'iface': f'wg-honey-r{n}', 'x': x, 'address': addr,
+            'cidr': cidr, 'peer_ip': peer_ip, 'port': port,
+            'docker_subnet': docker_subnet, 'network': network, 'bridge': bridge,
+            'table': table, 'docker_table': docker_table,
+            'docker_priority': docker_priority, 'tunnel_priority': tunnel_priority}
+
+
+def config_paths():
+    return sorted(p for p in ROOT.glob('wg-honey-r*.conf')
+                  if re.fullmatch(r'wg-honey-r[0-9]+\.conf', p.name))
+
+
+def immutable(path):
+    p = run(['lsattr', '-d', str(path)], timeout=5)
+    flags = p.stdout.split()[0] if p.returncode == 0 and p.stdout.split() else ''
+    return 'i' in flags
+
+
+def backup_file(path, suffix='dynamic'):
+    stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    backup = path.with_name(path.name + f'.bak-{suffix}-{stamp}')
+    shutil.copy2(path, backup)
+    return backup
+
+
+def write_atomic(path, content, old_stat):
+    fd, tmp = tempfile.mkstemp(prefix='.' + path.name + '.', dir=str(path.parent))
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, stat.S_IMODE(old_stat.st_mode))
+        os.chown(tmp, old_stat.st_uid, old_stat.st_gid)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def ip_rule_rows():
+    return out(['ip', '-4', 'rule', 'show']).splitlines()
+
+
+def used_priorities():
+    used = set()
+    for line in ip_rule_rows():
+        m = re.match(r'\s*(\d+):', line)
+        if m:
+            used.add(int(m.group(1)))
+    return used
+
+
+def choose_priority(preferred, low, high, source, table):
+    rows = ip_rule_rows()
+    for line in rows:
+        if f'from {source}' in line and (f'lookup {table}' in line or f'table {table}' in line):
+            m = re.match(r'\s*(\d+):', line)
+            if m:
+                return int(m.group(1))
+    used = used_priorities()
+    if preferred not in used and low <= preferred <= high:
+        return preferred
+    for p in range(low, high + 1):
+        if p not in used:
+            return p
+    raise RuntimeError(f'Không còn priority trống trong khoảng {low}-{high}')
+
+
+def config_collisions(path, info):
+    errors = []
+    for other in config_paths():
+        if other == path:
+            continue
+        try:
+            oi = router_info(other)
+            oc = parse_config(other)
+        except Exception:
+            continue
+        if oc['values'].get('ListenPort') == str(info['port']):
+            errors.append(f'ListenPort {info["port"]} trùng với {other.name}')
+        if oi['x'] == info['x']:
+            errors.append(f'Mạng 10.78.{info["x"]}.0/30 và routing table {info["table"]} trùng với {other.name}')
+    return errors
+
+
+def canonical_hooks(info):
+    n = info['n']
+    x = info['x']
+    iface = info['iface']
+    cidr = info['cidr']
+    table = info['table']
+    tprio = choose_priority(info['tunnel_priority'], 30000, 32750, cidr, table)
+    up = [
+        'sysctl -w net.ipv4.ip_forward=1',
+        f'ip rule add priority {tprio} from {cidr} table {table}',
+        f'ip route replace default via {GATEWAY} dev {UPLINK} table {table}',
+        f'ip route replace {UPLINK_NET} dev {UPLINK} table {table}',
+        f'ip route replace {cidr} dev {iface} table {table}',
+        f'iptables -A FORWARD -i {iface} -j ACCEPT',
+        f'iptables -A FORWARD -o {iface} -j ACCEPT',
+        f'iptables -t nat -A POSTROUTING -s {cidr} -o {UPLINK} -j MASQUERADE',
+    ]
+    down = [
+        f'ip rule del priority {tprio} from {cidr} table {table} 2>/dev/null || true',
+        f'ip route del default via {GATEWAY} dev {UPLINK} table {table} 2>/dev/null || true',
+        f'ip route del {UPLINK_NET} dev {UPLINK} table {table} 2>/dev/null || true',
+        f'ip route del {cidr} dev {iface} table {table} 2>/dev/null || true',
+        f'iptables -D FORWARD -i {iface} -j ACCEPT 2>/dev/null || true',
+        f'iptables -D FORWARD -o {iface} -j ACCEPT 2>/dev/null || true',
+        f'iptables -t nat -D POSTROUTING -s {cidr} -o {UPLINK} -j MASQUERADE 2>/dev/null || true',
+    ]
+    return tprio, up, down
+
+
+def normalize_new(path):
+    info = router_info(path)
+    if info['n'] < 6:
+        return False
+    data = parse_config(path)
+    v = data['values']
+    errors = config_collisions(path, info)
+    if errors:
+        raise RuntimeError('; '.join(errors))
+    if v.get('Address') != info['address']:
+        raise RuntimeError(f'{path.name}: Address phải là {info["address"]}; không tự đổi vì phải khớp Router đầu xa')
+    if v.get('ListenPort') != str(info['port']):
+        raise RuntimeError(f'{path.name}: ListenPort phải là {info["port"]}; không tự đổi vì Router đầu xa phải dùng cùng port')
+    if info['peer_ip'] not in data['peer_allowed'] or '0.0.0.0/0' not in data['peer_allowed']:
+        raise RuntimeError(f'{path.name}: Peer AllowedIPs phải chứa {info["peer_ip"]} và 0.0.0.0/0; cần đối chiếu cấu hình Router đầu xa')
+
+    tprio, up, down = canonical_hooks(info)
+    desired = data['text'].splitlines()
+    original = list(desired)
+    sections = parse_sections(data['text'])
+    # Only known PostUp/PostDown command families are auto-managed. Unknown hooks are not discarded.
+    known_prefixes = ('sysctl ', 'ip route ', 'ip -4 route ', 'ip rule ', 'ip -4 rule ', 'iptables ')
+    for key in ('PostUp', 'PostDown'):
+        for command in data['hooks'][key]:
+            if not command.startswith(known_prefixes):
+                raise RuntimeError(f'{path.name}: hook tùy chỉnh chưa được tự động thay thế: {key} = {command[:160]}')
+
+    # Rebuild [Interface] block; preserve all non-hook lines and every [Peer] block.
+    result = []
+    in_interface = False
+    interface_seen = False
+    inserted_hooks = False
+    seen_keys = set()
+    for raw in desired:
+        sm = re.match(r'^\s*\[([^]]+)\]\s*$', raw)
+        if sm:
+            if in_interface and not inserted_hooks:
+                for c in up:
+                    result.append(f'PostUp = {c}')
+                for c in down:
+                    result.append(f'PostDown = {c}')
+                inserted_hooks = True
+            in_interface = sm.group(1).strip().lower() == 'interface'
+            if in_interface:
+                interface_seen = True
+            result.append(raw)
+            continue
+        if in_interface:
+            m = re.match(r'^\s*(Table|MTU|SaveConfig|PostUp|PostDown)\s*=.*$', raw, re.I)
+            if m:
+                key = m.group(1).lower()
+                if key in ('postup', 'postdown'):
+                    continue
+                if key == 'table':
+                    if key not in seen_keys:
+                        result.append('Table = off')
+                        seen_keys.add(key)
+                    continue
+                if key == 'mtu':
+                    if key not in seen_keys:
+                        result.append(f'MTU = {MTU}')
+                        seen_keys.add(key)
+                    continue
+                if key == 'saveconfig':
+                    if key not in seen_keys:
+                        result.append('SaveConfig = false')
+                        seen_keys.add(key)
+                    continue
+            result.append(raw)
+        else:
+            result.append(raw)
+    if in_interface and not inserted_hooks:
+        # Interface is the final section.
+        for c in up:
+            result.append(f'PostUp = {c}')
+        for c in down:
+            result.append(f'PostDown = {c}')
+        inserted_hooks = True
+    if not interface_seen:
+        raise RuntimeError(f'{path.name}: thiếu [Interface]')
+    # Ensure required interface keys exist.
+    if 'table' not in seen_keys:
+        idx = next((i + 1 for i, line in enumerate(result) if re.match(r'^\s*\[Interface\]\s*$', line, re.I)), None)
+        if idx is not None:
+            result.insert(idx, 'Table = off')
+            if inserted_hooks:
+                # Inserting before other interface keys is valid WireGuard syntax.
+                pass
+    if 'mtu' not in seen_keys:
+        idx = next((i + 1 for i, line in enumerate(result) if re.match(r'^\s*\[Interface\]\s*$', line, re.I)), None)
+        if idx is not None:
+            result.insert(idx + 1, f'MTU = {MTU}')
+    if 'saveconfig' not in seen_keys:
+        # SaveConfig=false is optional; append within interface before hooks/next section.
+        idx = next((i for i, line in enumerate(result) if line.startswith('PostUp = ')), None)
+        if idx is None:
+            idx = next((i for i, line in enumerate(result) if re.match(r'^\s*\[Peer\]\s*$', line, re.I)), len(result))
+        result.insert(idx, 'SaveConfig = false')
+
+    new_text = '\n'.join(result).rstrip() + '\n'
+    if new_text == data['text']:
+        print(f'GUARD: {info["iface"]} đã theo mẫu chuẩn; không cần sửa.')
+        return False
+    if immutable(path):
+        raise RuntimeError(f'{path.name} đang immutable; không tự bỏ khóa chattr +i')
+    backup = backup_file(path, 'dynamic')
+    old = path.stat()
+    write_atomic(path, new_text, old)
+    print(f'GUARD: đã chuẩn hóa {info["iface"]}; backup: {backup}')
+    print(f'GUARD: Table=off, MTU={MTU}, ListenPort={info["port"]}, tunnel table={info["table"]}, PostUp/PostDown an toàn.')
+    return True
+
+
+def guard(iface):
+    if not re.fullmatch(r'wg-honey-r[0-9]+', iface):
+        return 0
+    path = ROOT / (iface + '.conf')
+    if not path.is_file():
+        print(f'GUARD: không có {path}; để Preflight kiểm tra.')
+        return 0
+    info = router_info(path)
+    if info['n'] >= 6:
+        normalize_new(path)
+        return 0
+    print(f'GUARD: giữ nguyên cấu hình legacy {iface}; Preflight sẽ kiểm tra, không tự viết lại R1/R2/R5.')
+    return 0
+
+
+def table_names():
+    mapping = {}
+    try:
+        for line in RT_TABLES.read_text().splitlines():
+            s = line.split('#', 1)[0].split()
+            if len(s) >= 2:
+                try:
+                    mapping[s[1]] = int(s[0])
+                except ValueError:
+                    pass
+    except Exception:
+        pass
+    return mapping
+
+
+def rule_matches(source, table):
+    aliases = table_names()
+    for line in ip_rule_rows():
+        if f'from {source}' not in line:
+            continue
+        m = re.search(r'\b(?:lookup|table)\s+(\S+)', line)
+        if not m:
+            continue
+        val = m.group(1)
+        try:
+            actual = int(val)
+        except ValueError:
+            actual = aliases.get(val)
+        if actual == int(table):
+            return True
+    return False
+
+
+def ensure_rule(source, table, preferred, low, high):
+    rows = ip_rule_rows()
+    for line in rows:
+        if f'from {source}' in line:
+            m = re.search(r'\b(?:lookup|table)\s+(\S+)', line)
+            if m:
+                val = m.group(1)
+                aliases = table_names()
+                try:
+                    actual = int(val)
+                except ValueError:
+                    actual = aliases.get(val)
+                if actual == int(table):
+                    return
+                raise RuntimeError(f'Policy rule {source} đang trỏ nhầm bảng: {line}')
+    prio = choose_priority(preferred, low, high, source, table)
+    run(['ip', '-4', 'rule', 'add', 'priority', str(prio), 'from', source, 'table', str(table)], check=True)
+ubuntu@vpsrecovery:~$
+ubuntu@vpsrecovery:~$
+ubuntu@vpsrecovery:~$
+ubuntu@vpsrecovery:~$
+ubuntu@vpsrecovery:~$
+ubuntu@vpsrecovery:~$ sudo sed -n '401,800p' /usr/local/sbin/wg-honey-dynamic.py
+    print(f'REPAIR: thêm ip rule priority {prio} from {source} table {table}')
+
+
+def iptables_has(args):
+    return run(['iptables'] + args, timeout=10).returncode == 0
+
+
+def ensure_iptables(check_args, add_args):
+    if not iptables_has(check_args):
+        run(['iptables'] + add_args, timeout=15, check=True)
+        print('REPAIR: iptables ' + ' '.join(add_args))
+
+
+def main_default_safe():
+    d = out(['ip', '-4', 'route', 'show', 'table', 'main', 'default'])
+    return bool(d) and f'via {GATEWAY}' in d and f'dev {UPLINK}' in d and 'wg-honey-' not in d
+
+
+def ensure_uplink(info):
+    if not main_default_safe():
+        raise RuntimeError('Default route table main không còn là via 10.0.0.1 dev enp0s6; từ chối tự sửa để bảo vệ VPS/SSH')
+    iface, x, cidr = info['iface'], info['x'], info['cidr']
+    run(['ip', '-4', 'route', 'replace', 'default', 'via', GATEWAY, 'dev', UPLINK, 'table', str(x)], check=True)
+    run(['ip', '-4', 'route', 'replace', UPLINK_NET, 'dev', UPLINK, 'table', str(x)], check=True)
+    run(['ip', '-4', 'route', 'replace', cidr, 'dev', iface, 'table', str(x)], check=True)
+    ensure_rule(cidr, x, info['tunnel_priority'], 30000, 32750)
+    ensure_iptables(['-C', 'FORWARD', '-i', iface, '-j', 'ACCEPT'], ['-A', 'FORWARD', '-i', iface, '-j', 'ACCEPT'])
+    ensure_iptables(['-C', 'FORWARD', '-o', iface, '-j', 'ACCEPT'], ['-A', 'FORWARD', '-o', iface, '-j', 'ACCEPT'])
+    ensure_iptables(['-t', 'nat', '-C', 'POSTROUTING', '-s', cidr, '-o', UPLINK, '-j', 'MASQUERADE'],
+                    ['-t', 'nat', '-A', 'POSTROUTING', '-s', cidr, '-o', UPLINK, '-j', 'MASQUERADE'])
+
+
+def docker_network_info(info):
+    p = run(['docker', 'network', 'inspect', info['network']], timeout=12)
+    if p.returncode != 0:
+        return None, 'Docker network chưa tồn tại'
+    try:
+        obj = json.loads(p.stdout)[0]
+        cfg = (obj.get('IPAM', {}).get('Config') or [{}])[0]
+        subnet = cfg.get('Subnet')
+        opts = obj.get('Options') or {}
+        bridge = opts.get('com.docker.network.bridge.name')
+        driver = obj.get('Driver')
+        if driver != 'bridge':
+            return None, f'Docker network driver phải là bridge (hiện tại: {driver})'
+        if subnet != info['docker_subnet']:
+            return None, f'Subnet phải là {info["docker_subnet"]} (hiện tại: {subnet})'
+        if bridge != info['bridge']:
+            return None, f'Bridge phải là {info["bridge"]} (hiện tại: {bridge})'
+        return obj, None
+    except Exception as exc:
+        return None, f'Không đọc được Docker network: {exc}'
+
+
+def docker_route_health(info):
+    obj, err = docker_network_info(info)
+    if err:
+        return False, err
+    if run(['ip', 'link', 'show', 'dev', info['bridge']]).returncode != 0:
+        return False, f'thiếu bridge {info["bridge"]}'
+    route = out(['ip', '-4', 'route', 'show', 'table', str(info['docker_table'])])
+    if not any(line.startswith('default ') and f'dev {info["iface"]}' in line for line in route.splitlines()):
+        return False, f'thiếu default route dev {info["iface"]} table {info["docker_table"]}'
+    if not rule_matches(info['docker_subnet'], info['docker_table']):
+        return False, f'thiếu policy rule from {info["docker_subnet"]} lookup {info["docker_table"]}'
+    b, w, subnet = info['bridge'], info['iface'], info['docker_subnet']
+    checks = [
+        ['-C', 'DOCKER-USER', '-i', b, '-o', w, '-s', subnet, '-j', 'ACCEPT'],
+        ['-C', 'DOCKER-USER', '-i', w, '-o', b, '-d', subnet, '-m', 'conntrack', '--ctstate', 'RELATED,ESTABLISHED', '-j', 'ACCEPT'],
+        ['-t', 'mangle', '-C', 'FORWARD', '-i', b, '-o', w, '-p', 'tcp', '--tcp-flags', 'SYN,RST', 'SYN', '-j', 'TCPMSS', '--set-mss', '1380'],
+        ['-t', 'mangle', '-C', 'FORWARD', '-i', w, '-o', b, '-p', 'tcp', '--tcp-flags', 'SYN,RST', 'SYN', '-j', 'TCPMSS', '--set-mss', '1380'],
+    ]
+    for rule in checks:
+        if not iptables_has(rule):
+            return False, 'thiếu firewall/MSS rule: ' + ' '.join(rule)
+    return True, 'routing Docker đầy đủ'
+
+
+def make_routing_script(info):
+    n, wg, br = info['n'], info['iface'], info['bridge']
+    subnet, table = info['docker_subnet'], info['docker_table']
+    priority = info['docker_priority']
+    rows = ip_rule_rows()
+    for line in rows:
+        if re.match(rf'\s*{priority}:', line) and f'from {subnet}' not in line:
+            used = used_priorities()
+            for candidate in range(1100, 30000):
+                if candidate not in used:
+                    priority = candidate
+                    break
+            else:
+                raise RuntimeError('Không còn priority trống cho Docker policy rule')
+            break
+    script = f'''#!/usr/bin/env bash
+# Managed-by-wg-honey-dynamic-watchdog
+set -Eeuo pipefail
+WG="{wg}"
+BR="{br}"
+SUBNET="{subnet}"
+TABLE="{table}"
+PRIORITY="{priority}"
+
+for i in $(seq 1 60); do
+    ip link show "$WG" >/dev/null 2>&1 &&
+    ip link show "$BR" >/dev/null 2>&1 &&
+    iptables -nL DOCKER-USER >/dev/null 2>&1 && break
+    sleep 2
+done
+ip link show "$WG" >/dev/null
+ip link show "$BR" >/dev/null
+iptables -nL DOCKER-USER >/dev/null
+
+ip -4 route replace default dev "$WG" table "$TABLE"
+if ! ip -4 rule show | grep -Fq "from $SUBNET lookup $TABLE"; then
+    if ip -4 rule show | grep -Fq "from $SUBNET"; then
+        echo "ERROR: subnet đang có policy rule trỏ bảng khác" >&2
+        exit 1
+    fi
+    ip -4 rule add priority "$PRIORITY" from "$SUBNET" table "$TABLE"
+fi
+
+iptables -C DOCKER-USER -i "$BR" -o "$WG" -s "$SUBNET" -j ACCEPT 2>/dev/null || \\
+iptables -I DOCKER-USER 1 -i "$BR" -o "$WG" -s "$SUBNET" -j ACCEPT
+iptables -C DOCKER-USER -i "$WG" -o "$BR" -d "$SUBNET" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || \\
+iptables -I DOCKER-USER 1 -i "$WG" -o "$BR" -d "$SUBNET" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+iptables -t mangle -C FORWARD -i "$BR" -o "$WG" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1380 2>/dev/null || \\
+iptables -t mangle -I FORWARD 1 -i "$BR" -o "$WG" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1380
+iptables -t mangle -C FORWARD -i "$WG" -o "$BR" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1380 2>/dev/null || \\
+iptables -t mangle -I FORWARD 1 -i "$WG" -o "$BR" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --set-mss 1380
+
+echo "Honey-R{n} dynamic routing restored."
+'''
+    return script, priority
+
+
+def install_dynamic_routing(info):
+    obj, err = docker_network_info(info)
+    if err:
+        print(f'WAIT: {info["network"]}: {err}; chưa tạo routing service.')
+        return False
+    script_path = Path(f'/usr/local/sbin/honey-r{info["n"]}-routing.sh')
+    unit_path = Path(f'/etc/systemd/system/honey-r{info["n"]}-routing.service')
+    script, priority = make_routing_script(info)
+    if script_path.exists() and 'Managed-by-wg-honey-dynamic-watchdog' not in script_path.read_text(errors='ignore'):
+        backup_file(script_path, 'before-dynamic')
+    if unit_path.exists() and 'Managed by WG Honey Dynamic Watchdog' not in unit_path.read_text(errors='ignore'):
+        backup_file(unit_path, 'before-dynamic')
+    script_path.write_text(script)
+    script_path.chmod(0o750)
+    unit = f'''# Managed by WG Honey Dynamic Watchdog
+[Unit]
+Description=Restore Honey-R{info['n']} Docker policy routing and firewall
+Wants=network-online.target
+After=network-online.target docker.service wg-quick@{info['iface']}.service
+Requires=docker.service wg-quick@{info['iface']}.service
+
+[Service]
+Type=oneshot
+ExecStart={script_path}
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+'''
+    unit_path.write_text(unit)
+    run(['systemctl', 'daemon-reload'], check=True)
+    run(['systemctl', 'enable', unit_path.name], check=True)
+    print(f'DYNAMIC: đã tạo/cập nhật {unit_path.name}; table={info["docker_table"]}, priority={priority}')
+    return True
+
+
+def service_enabled(unit):
+    return run(['systemctl', 'is-enabled', unit], timeout=8).returncode == 0
+
+
+def service_active(unit):
+    return out(['systemctl', 'is-active', unit], 8) == 'active'
+
+
+def start_or_repair_route_service(info, allow_generate=False):
+    unit = f'honey-r{info["n"]}-routing.service'
+    unit_path = Path('/etc/systemd/system') / unit
+    network_obj, network_error = docker_network_info(info)
+    if network_error:
+        print(f'WAIT: {info["iface"]}: {network_error}')
+        return
+    if allow_generate:
+        install_dynamic_routing(info)
+    elif not unit_path.exists():
+        print(f'WARN: chưa có {unit}; không tự tạo cho router legacy.')
+        return
+    healthy, reason = docker_route_health(info)
+    if healthy:
+        print(f'ROUTING HEALTH: PASS {info["iface"]} ({reason})')
+        return
+    if not service_enabled(unit):
+        print(f'WARN: {unit} chưa enabled; không tự bật router legacy. Lý do: {reason}')
+        return
+    action = 'restart' if service_active(unit) else 'start'
+    print(f'REPAIR: {info["iface"]} Docker routing không đầy đủ: {reason}; {action} {unit}')
+    p = run(['systemctl', action, unit], timeout=180)
+    if p.returncode != 0:
+        print(f'ERROR: {unit} {action} thất bại: {(p.stdout + p.stderr)[-1500:]}')
+        return
+    healthy, reason = docker_route_health(info)
+    print(f'ROUTING HEALTH: {"PASS" if healthy else "FAIL"} {info["iface"]} ({reason})')
+
+
+def preflight_one(path):
+    errors = []
+    try:
+        info = router_info(path)
+        data = parse_config(path)
+    except Exception as exc:
+        return [str(exc)]
+    v = data['values']
+    expected = {
+        'Address': info['address'],
+        'ListenPort': str(info['port']),
+        'Table': 'off',
+    }
+    for key, value in expected.items():
+        if v.get(key) != value:
+            errors.append(f'{path.name}: {key} phải là {value} (hiện tại: {v.get(key)!r})')
+    if v.get('MTU') != MTU:
+        errors.append(f'{path.name}: MTU phải là {MTU} (hiện tại: {v.get("MTU")!r})')
+    if info['peer_ip'] not in data['peer_allowed']:
+        errors.append(f'{path.name}: Peer AllowedIPs thiếu {info["peer_ip"]}')
+    if '0.0.0.0/0' not in data['peer_allowed']:
+        errors.append(f'{path.name}: Peer AllowedIPs thiếu 0.0.0.0/0')
+    errors.extend(config_collisions(path, info))
+
+    for key in ('PostUp', 'PostDown'):
+        cmds = data['hooks'][key]
+        if not cmds:
+            errors.append(f'{path.name}: thiếu {key}')
+            continue
+        default_count = 0
+        rule_count = 0
+        for command in cmds:
+            if re.search(r'\bip\s+(?:-4\s+)?route\b', command):
+                default = bool(re.search(r'\b(?:default|0\.0\.0\.0/0)\b', command))
+                tm = re.search(r'\btable\s+(\S+)', command)
+                if not tm:
+                    if default:
+                        errors.append(f'{path.name}: {key} default route thiếu table: {command}')
+                    else:
+                        errors.append(f'{path.name}: {key} ip route thiếu table: {command}')
+                    continue
+                try:
+                    table = int(tm.group(1))
+                except ValueError:
+                    table = -1
+                if table != info['table']:
+                    errors.append(f'{path.name}: {key} route phải dùng table {info["table"]}: {command}')
+                if default:
+                    default_count += 1
+                    if re.search(r'\bdev\s+wg-honey-r', command):
+                        errors.append(f'{path.name}: {key} default route trỏ trực tiếp vào WG tunnel; không dùng trong uplink table: {command}')
+                    if f'via {GATEWAY}' not in command or f'dev {UPLINK}' not in command:
+                        errors.append(f'{path.name}: {key} default route phải đi qua {GATEWAY} dev {UPLINK}: {command}')
+            if re.search(r'\bip\s+(?:-4\s+)?rule\b', command):
+                rule_count += 1
+                if f'from {info["cidr"]}' not in command or not re.search(r'\btable\s+' + str(info['table']) + r'\b', command):
+                    errors.append(f'{path.name}: {key} policy rule phải from {info["cidr"]} table {info["table"]}: {command}')
+            refs = set(re.findall(r'\bwg-honey-r\d+\b', command))
+            for ref in refs:
+                if ref != info['iface']:
+                    errors.append(f'{path.name}: {key} tham chiếu nhầm tunnel {ref}: {command}')
+        if default_count < 1:
+            errors.append(f'{path.name}: {key} thiếu default route trong bảng {info["table"]}')
+        if rule_count < 1:
+            errors.append(f'{path.name}: {key} thiếu policy rule from {info["cidr"]} table {info["table"]}')
+
+    up = '\n'.join(data['hooks']['PostUp'])
+    down = '\n'.join(data['hooks']['PostDown'])
+    for needle, desc in [
+        (f'iptables -A FORWARD -i {info["iface"]}', 'FORWARD ingress'),
+        (f'iptables -A FORWARD -o {info["iface"]}', 'FORWARD egress'),
+        (f'-s {info["cidr"]} -o {UPLINK} -j MASQUERADE', 'NAT MASQUERADE'),
+    ]:
+        if needle not in up:
+            errors.append(f'{path.name}: PostUp thiếu {desc}')
+    for needle, desc in [
+        (f'iptables -D FORWARD -i {info["iface"]}', 'FORWARD ingress cleanup'),
+        (f'iptables -D FORWARD -o {info["iface"]}', 'FORWARD egress cleanup'),
+        (f'-s {info["cidr"]} -o {UPLINK} -j MASQUERADE', 'NAT MASQUERADE cleanup'),
+    ]:
+        if needle not in down:
+            errors.append(f'{path.name}: PostDown thiếu {desc}')
+    return errors
+
+
+def preflight(requested=None):
+    if requested and not requested.startswith('wg-honey-r'):
+        return 0
+    paths = config_paths()
+    if not paths:
+        print('PREFLIGHT ERROR: không tìm thấy wg-honey-r<number>.conf')
+        return 1
+    selected = [p for p in paths if requested is None or p.stem == requested]
+    if requested and not selected:
+        print(f'PREFLIGHT FAILED: chưa có cấu hình {requested}.conf')
+        return 1
+    failed = False
+    for path in selected:
+        errors = preflight_one(path)
+        if errors:
+            failed = True
+            print(f'WIREGUARD PREFLIGHT: FAILED {path.stem}')
+            for e in errors:
+                print(' - ' + e)
+        else:
+            print(f'WIREGUARD PREFLIGHT: PASS {path.stem}')
+    if failed:
+        return 1
+    print('Preflight kiểm tra độc lập từng router; cấu hình lỗi của router mới không chặn router khác.')
+    return 0
+
+
+def ensure_server_side(info):
+    if run(['ip', 'link', 'show', 'dev', info['iface']]).returncode != 0:
+        print(f'SKIP: {info["iface"]} chưa có interface; chưa sửa server-side route.')
+        return
+    ensure_uplink(info)
+
+
+def watchdog(dry=False):
+    lock_path = '/run/wg-honey-watchdog.lock'
+    with open(lock_path, 'w') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('Watchdog đang chạy; bỏ qua lượt này.')
+            return 0
+        files = config_paths()
+        if not files:
+            print('Không tìm thấy wg-honey-r<number>.conf.')
+            return 0
+        print(f'Phát hiện {len(files)} Honey WireGuard config.')
+        for path in files:
+            iface = path.stem
+            try:
+                info = router_info(path)
+                if dry:
+                    print(f'DRY-RUN: chỉ audit {iface}; không sửa config/route/service.')
+                else:
+                    guard(iface)
+                errors = preflight_one(path)
+                if errors:
+                    print(f'BLOCKED: {iface} không đạt Preflight; bỏ qua riêng router này.')
+                    for e in errors:
+                        print(' - ' + e)
+                    continue
+                unit = f'wg-quick@{iface}.service'
+                if not service_enabled(unit):
+                    print(f'SKIP: {unit} chưa enabled; không tự bật tunnel.')
+                    continue
+                state = out(['systemctl', 'show', '-p', 'ActiveState', '--value', unit])
+                exists = run(['ip', 'link', 'show', 'dev', iface]).returncode == 0
+                if state == 'active' and exists:
+                    print(f'OK: {iface} WireGuard đang hoạt động.')
+                elif state == 'active' and not exists:
+                    print(f'REPAIR: {iface} unit active nhưng interface bị thiếu.')
+                    if dry:
+                        continue
+                    p = run(['systemctl', 'restart', unit], timeout=180)
+                    if p.returncode != 0:
+                        print(f'ERROR restart {unit}: {(p.stdout+p.stderr)[-1200:]}')
+                        continue
+                elif state == 'failed':
+                    print(f'REPAIR: {iface} WireGuard đang failed.')
+                    if dry:
+                        continue
+                    run(['systemctl', 'reset-failed', unit], timeout=10)
+                    p = run(['systemctl', 'start', unit], timeout=180)
+                    if p.returncode != 0:
+                        print(f'ERROR start {unit}: {(p.stdout+p.stderr)[-1200:]}')
+                        continue
+                else:
+                    print(f'SKIP: {iface} đang {state or "unknown"}; không tự bật tunnel đã chủ động stop.')
+                    continue
+                if dry:
+                    continue
+                if run(['ip', 'link', 'show', 'dev', iface]).returncode != 0:
+                    print(f'ERROR: interface {iface} chưa xuất hiện sau xử lý.')
+                    continue
+                try:
+                    ensure_server_side(info)
+                except Exception as exc:
+                    print(f'CRITICAL: {iface} server-side route/firewall chưa thể phục hồi: {exc}')
+                # Legacy routers keep their existing routing scripts. New routers get a generated service.
+                if info['n'] >= 6:
+                    start_or_repair_route_service(info, allow_generate=True)
+                else:
+                    start_or_repair_route_service(info, allow_generate=False)
+            except Exception as exc:
+                print(f'ERROR {iface}: {exc}')
+        return 0
+
+ubuntu@vpsrecovery:~$
