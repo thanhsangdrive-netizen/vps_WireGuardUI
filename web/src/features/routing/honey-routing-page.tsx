@@ -47,11 +47,26 @@ export default function HoneyRoutingPage({ query }: PageProps) {
     };
   });
   const [busy, setBusy] = useState<string | null>(null);
+  const [dynamicBusy, setDynamicBusy] = useState<string | null>(null);
+  const [dynamicOutput, setDynamicOutput] = useState('');
   const [selected, setSelected] = useState('');
   const [container, setContainer] = useState({ name: 'honey-r3', image: 'honeygain/honeygain', email: '', password: '', env: '', command: '[]' });
   const profiles = data.data?.profiles || [];
   const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
   const containers = useApiQuery<Container[]>(active ? '/api/honey-routing/profiles/' + active.id + '/containers' : null, { enabled: !!active?.configured, refetchInterval: 10000 });
+
+  const runDynamicAction = async (action: 'preflight' | 'dry-run' | 'watchdog') => {
+    setDynamicBusy(action);
+    setDynamicOutput('');
+    try {
+      const result = await post<{ output: string }>('/api/honey-routing/dynamic/' + action);
+      setDynamicOutput(result.output || 'Completed with no output.');
+      notify.success(t('Honey watchdog command completed'));
+    } catch (err) {
+      setDynamicOutput(err instanceof Error ? err.message : String(err));
+      notify.error(err);
+    } finally { setDynamicBusy(null); }
+  };
 
   const deleteHostProfile = async (p: HostProfile) => {
     const message = t('Remove live routing profile {network}? This removes its policy rules, routes, firewall rules and empty Docker network. WireGuard server interface remains.', { network: p.networkName });
@@ -141,6 +156,18 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   return (
     <Page>
       <PageHeader title={t('Docker Routing')} description={t('Create a routing profile for each WireGuard router, apply firewall rules, then attach Docker containers to its network.')} />
+      <Card className="gap-4 p-5 shadow-card">
+        <div>
+          <h2 className="font-semibold">{t('Honey dynamic watchdog')}</h2>
+          <p className="text-sm text-muted-foreground">{t('Run a read-only preflight, audit-only dry run, or repair the configured Honey tunnels and routing. Watchdog may start or restart Honey interfaces; it does not touch wg0.')}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'preflight'} onClick={() => runDynamicAction('preflight')}>{t('Preflight')}</Button>
+          <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'dry-run'} onClick={() => runDynamicAction('dry-run')}>{t('Dry run')}</Button>
+          <Button size="sm" disabled={!!dynamicBusy} loading={dynamicBusy === 'watchdog'} onClick={() => runDynamicAction('watchdog')}>{t('Run watchdog')}</Button>
+        </div>
+        {dynamicOutput && <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 text-xs">{dynamicOutput}</pre>}
+      </Card>
       <Card className="gap-4 p-5 shadow-card">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
