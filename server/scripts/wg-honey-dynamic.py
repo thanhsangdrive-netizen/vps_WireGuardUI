@@ -731,44 +731,99 @@ def fix_and_start(iface):
     info = router_info(path)
     if info['n'] > 250:
         raise RuntimeError('Router number vượt giới hạn')
+
     unit = f'wg-quick@{iface}.service'
-    was_active = run(['systemctl', 'is-active', '--quiet', unit]).returncode == 0
+    print(f'=== 1/4 CHECK TRƯỚC: {iface} ===')
+    initial_errors = preflight_one(path)
+    if initial_errors:
+        print(f'CHECK: phát hiện {len(initial_errors)} mục cần sửa.')
+        for error in initial_errors:
+            print(' - ' + error)
+    else:
+        print('CHECK: config Preflight đang PASS.')
+
+    print(f'=== 2/4 FIX CONFIG: {iface} ===')
     changed = normalize_new(path, force=True)
     errors = preflight_one(path)
     if errors:
-        print(f'FIX CONFIG OK, PREFLIGHT FAILED: {iface}')
-        for e in errors:
-            print(' - ' + e)
+        print(f'FIX FAILED: Preflight sau sửa vẫn còn {len(errors)} lỗi; chưa restart service.')
+        for error in errors:
+            print(' - ' + error)
         return 1
+    print('FIX PASS: cấu hình trên đĩa đã đạt Preflight.')
+
     stripped = run(['wg-quick', 'strip', iface], timeout=20)
     if stripped.returncode != 0:
-        print(f'FIX CONFIG OK, wg-quick validation failed: {(stripped.stderr or stripped.stdout).strip()}')
+        print(f'FIX FAILED: wg-quick strip không hợp lệ: {(stripped.stderr or stripped.stdout).strip()}')
         return 1
-    run(['systemctl', 'enable', unit], timeout=30, check=True)
-    run(['systemctl', 'reset-failed', unit], timeout=15)
-    action = 'restart' if was_active else 'start'
-    started = run(['systemctl', action, unit], timeout=180)
-    if started.returncode != 0:
-        print(f'FIX CONFIG OK, BUT {unit} {action} failed: {(started.stderr or started.stdout).strip()}')
+
+    try:
+        run(['systemctl', 'enable', unit], timeout=30, check=True)
+        run(['systemctl', 'reset-failed', unit], timeout=15, check=True)
+    except Exception as exc:
+        print(f'RESTART PREP FAILED: không chuẩn bị được {unit}: {exc}')
         return 1
+
+    print(f'=== 3/4 RESTART: {unit} ===')
+    restarted = run(['systemctl', 'restart', unit], timeout=180)
+    if restarted.returncode != 0:
+        print(f'RESTART FAILED: {unit}: {(restarted.stderr or restarted.stdout).strip()}')
+        status = run(['systemctl', 'status', unit, '--no-pager', '-l'], timeout=20)
+        journal = run(['journalctl', '-u', unit, '-n', '60', '--no-pager', '-o', 'short-iso'], timeout=20)
+        if status.stdout or status.stderr:
+            print('--- systemctl status ---')
+            print((status.stdout or status.stderr)[-5000:])
+        if journal.stdout or journal.stderr:
+            print('--- journalctl (last 60 lines) ---')
+            print((journal.stdout or journal.stderr)[-9000:])
+        print('--- config Preflight after restart failure ---')
+        after_errors = preflight_one(path)
+        if after_errors:
+            for error in after_errors:
+                print(' - ' + error)
+        else:
+            print('Preflight config vẫn PASS; lỗi nằm ở systemd/wg-quick hook. Xem status/journal ở trên.')
+        return 1
+
+    print(f'=== 4/4 CHECK SAU RESTART: {iface} ===')
+    failures = []
+    post_errors = preflight_one(path)
+    if post_errors:
+        failures.extend('POST-CHECK PREFLIGHT: ' + error for error in post_errors)
+
     active = run(['systemctl', 'is-active', '--quiet', unit], timeout=15)
     if active.returncode != 0:
-        detail = run(['systemctl', 'status', unit, '--no-pager', '-l'], timeout=15)
-        print(f'ERROR: {unit} start command returned success but service is not active.')
-        print((detail.stdout or detail.stderr)[-3000:])
+        failures.append(f'{unit} chưa ở trạng thái active.')
+        status = run(['systemctl', 'status', unit, '--no-pager', '-l'], timeout=20)
+        if status.stdout or status.stderr:
+            print('--- systemctl status ---')
+            print((status.stdout or status.stderr)[-5000:])
+        journal = run(['journalctl', '-u', unit, '-n', '60', '--no-pager', '-o', 'short-iso'], timeout=20)
+        if journal.stdout or journal.stderr:
+            print('--- journalctl (last 60 lines) ---')
+            print((journal.stdout or journal.stderr)[-9000:])
+
+    link = run(['ip', 'link', 'show', 'dev', iface], timeout=15)
+    if link.returncode != 0:
+        failures.append(f'Interface {iface} không xuất hiện trong ip link.')
+
+    wg_state = run(['wg', 'show', iface], timeout=15)
+    if wg_state.returncode != 0:
+        failures.append(f'wg show không đọc được interface {iface}: {(wg_state.stderr or wg_state.stdout).strip()}')
+
+    if failures:
+        print(f'POST-CHECK FAILED: {iface}')
+        for failure in failures:
+            print(' - ' + failure)
         return 1
-    if run(['wg', 'show', iface], timeout=15).returncode != 0:
-        print(f'ERROR: {unit} is active but {iface} is not visible in wg show')
-        return 1
+
     current = parse_config(path)
+    print(f'POST-CHECK PASS: {iface}; systemd active, interface tồn tại, wg show OK, Preflight PASS.')
     if info['peer_ip'] not in current['peer_allowed']:
-        print(f'FIX PASS: {iface} started; chưa có peer Router {info["peer_ip"]}. Tạo Client/Peer R1 để có traffic.')
-    else:
-        print(f'FIX PASS: {iface} config repaired, Preflight PASS, service {action} thành công.')
+        print(f'NOTE: chưa có peer Router {info["peer_ip"]}; tunnel đã chạy nhưng chưa có traffic. Tạo Client/Peer R1.')
     if changed:
         print('Backup config được lưu cạnh file WireGuard.')
     return 0
-
 
 def preflight(requested=None):
     if requested and not requested.startswith('wg-honey-r'):
