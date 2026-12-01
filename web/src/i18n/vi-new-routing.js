@@ -63,4 +63,13 @@ export default {
   '{count} routing profiles': '{count} profile điều hướng',
   'Delete old server': 'Xóa server cũ',
   'Delete profile': 'Xóa profile',
+  'Remove live routing profile {network}? This removes its policy rules, routes, firewall rules and empty Docker network. WireGuard server interface remains.': 'Xóa profile điều hướng đang chạy {network}? Thao tác xóa policy rule, route, firewall rule và Docker network trống. Interface WireGuard vẫn được giữ.',
+  'Live routing profile removed': 'Đã xóa profile điều hướng đang hoạt động',
+  'Existing live routing profiles': 'Các profile điều hướng đang hoạt động',
+  'Scanned from Linux policy rules, routing tables and Docker networks, including profiles created outside this web UI.': 'Quét từ policy rule, routing table và Docker network trên Linux, bao gồm profile được tạo bên ngoài giao diện web.',
+  'Scan': 'Quét',
+  'No matching live Honeygain routing profiles found.': 'Không tìm thấy profile điều hướng Honeygain đang hoạt động phù hợp.',
+  'Deletes only this profile routing and its empty Docker network. WireGuard interface is kept.': 'Chỉ xóa cấu hình điều hướng của profile này và Docker network trống. Interface WireGuard được giữ lại.',
+  'Delete routing profile': 'Xóa profile điều hướng',
+  'Live': 'Đang hoạt động',
 };
