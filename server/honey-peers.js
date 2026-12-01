@@ -121,6 +121,45 @@ function createHoneyPeers({ config }) {
     ].join('\n');
   }
   return {
+    async createServer(body) {
+      const n = Number(body.routerNumber);
+      if (!Number.isInteger(n) || n < 1 || n > 250) throw new HttpError(400, 'Router number must be 1–250');
+      const name = 'wg-honey-r' + n;
+      const confPath = getConfigPath(config, name);
+      if (fs.existsSync(confPath) || fs.existsSync('/sys/class/net/' + name)) throw new HttpError(409, 'Honey interface already exists: ' + name);
+      const x = 170 + n;
+      const address = '10.78.' + x + '.1/30';
+      const port = 51820 + n;
+      let files = [];
+      try { files = await fsp.readdir(config.wgDir || '/etc/wireguard'); } catch {}
+      for (const fileName of files.filter(x => x.endsWith('.conf'))) {
+        const text = await fsp.readFile(path.join(config.wgDir || '/etc/wireguard', fileName), 'utf8');
+        const match = /^\\s*ListenPort\\s*=\\s*(\\d+)/im.exec(text);
+        if (match && Number(match[1]) === port) throw new HttpError(409, 'UDP port ' + port + ' is already assigned in ' + fileName);
+      }
+      const keys = wg.generateKeyPair();
+      const conf = [
+        '# Honey router server created by WireGuard UI',
+        '[Interface]',
+        'PrivateKey = ' + keys.privateKey,
+        'Address = ' + address,
+        'ListenPort = ' + port,
+        'MTU = 1420',
+        'Table = off',
+        '',
+      ].join('\\n');
+      await fsp.mkdir(path.dirname(confPath), { recursive: true, mode: 0o700 });
+      await fsp.writeFile(confPath, conf, { mode: 0o600, flag: 'wx' });
+      try {
+        await run('wg-quick', ['up', name], 60000);
+        await run('systemctl', ['enable', 'wg-quick@' + name + '.service'], 30000);
+      } catch (e) {
+        await run('wg-quick', ['down', name], 30000).catch(() => '');
+        await fsp.rm(confPath, { force: true });
+        throw e;
+      }
+      return { name, address, listenPort: port, serverPublicKey: keys.publicKey, nextStep: 'Create a peer for this interface, then run Honey watchdog preflight.' };
+    },
     async list(name) {
       const s = await inspect(name), state = readState(stateFile), saved = state[s.name] || {};
       return { interfaceName: s.name, address: s.addr.ip + '/' + s.addr.prefix, port: s.port, endpoint: s.host ? s.host + ':' + s.port : null,
@@ -179,6 +218,7 @@ function createHoneyPeers({ config }) {
 }
 function registerHoneyPeerRoutes(router, deps) {
   const manager = createHoneyPeers(deps);
+  router.post('/api/honey-peers/servers', ctx => manager.createServer(ctx.body));
   router.get('/api/honey-peers/:iface', ctx => manager.list(ctx.params.iface));
   router.post('/api/honey-peers/:iface', ctx => manager.create(ctx.params.iface, ctx.body));
   router.put('/api/honey-peers/:iface', ctx => manager.update(ctx.params.iface, ctx.body));
