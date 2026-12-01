@@ -482,7 +482,7 @@ function registerHoneyRoutingRoutes(router, deps) {
     host: { linux: process.platform === 'linux', mock: !!deps.config.mock, dockerSocket: fs.existsSync('/var/run/docker.sock') },
   }));
   router.post('/api/honey-routing/host-profiles/:id/delete', (ctx) => manager.deleteHostProfile(ctx.params.id));
-  router.post('/api/honey-routing/dynamic/:action', (ctx) => {
+  router.post('/api/honey-routing/dynamic/:action', async (ctx) => {
     const action = String(ctx.params.action || '');
     if (action === 'preflight') {
       const iface = String(ctx.body.interfaceName || '').trim();
@@ -491,8 +491,60 @@ function registerHoneyRoutingRoutes(router, deps) {
     }
     if (action === 'fix') {
       const iface = String(ctx.body.interfaceName || '').trim();
-      if (!/^wg-honey-r[1-9][0-9]{0,2}$/.test(iface)) throw new HttpError(400, 'A specific wg-honey-rN interface is required');
-      return runDynamic(['fix', iface]);
+      const match = /^wg-honey-r([1-9][0-9]{0,2})$/.exec(iface);
+      if (!match) throw new HttpError(400, 'A specific wg-honey-rN interface is required');
+      const managed = deps.vpn.ifaces().find((x) => x.iface === iface);
+      if (!managed) throw new HttpError(409, iface + ' chưa được quản lý trong WireGuard UI. Tạo/import interface vào UI trước; không sửa config ngoài DB vì UI sẽ ghi đè.');
+      const n = Number(match[1]);
+      const x = 170 + n;
+      const expectedAddress = '10.78.' + x + '.1/30';
+      const expectedPort = 51820 + n;
+      const normalized = await runDynamic(['fix-config', iface]);
+      const configPath = path.join(deps.config.wgDir || '/etc/wireguard', iface + '.conf');
+      let text;
+      try { text = fs.readFileSync(configPath, 'utf8'); }
+      catch (err) { throw new HttpError(409, 'Không đọc được config sau Preflight Fix: ' + err.message); }
+      const values = { postUp: [], postDown: [] };
+      let inInterface = false;
+      for (const line of text.split(/\r?\n/)) {
+        const section = /^\s*\[([^]]+)\]\s*$/.exec(line);
+        if (section) { inInterface = section[1].trim().toLowerCase() === 'interface'; continue; }
+        if (!inInterface) continue;
+        const m = /^\s*(Address|ListenPort|Table|MTU|PostUp|PostDown)\s*=\s*(.*?)\s*$/.exec(line);
+        if (!m) continue;
+        const key = m[1].toLowerCase();
+        if (key === 'postup' || key === 'postdown') values[key === 'postup' ? 'postUp' : 'postDown'].push(m[2]);
+        else values[key] = m[2];
+      }
+      if (values.address !== expectedAddress || values.listenport !== String(expectedPort) || values.table !== 'off' || values.mtu !== '1420') {
+        throw new HttpError(409, 'Config sau fix không đạt giá trị Honey mong đợi: Address=' + values.address + ', ListenPort=' + values.listenport + ', Table=' + values.table + ', MTU=' + values.mtu);
+      }
+      const postUp = values.postUp.join('; ');
+      const postDown = values.postDown.join('; ');
+      if (!postUp || !postDown || postUp.length > 4000 || postDown.length > 4000) {
+        throw new HttpError(409, 'Không thể lưu hooks vào WireGuard UI DB (PostUp ' + postUp.length + ' ký tự, PostDown ' + postDown.length + ' ký tự; giới hạn 4000). Config đã được backup và chuẩn hóa trên đĩa.');
+      }
+      // Persist the repaired Honey settings in WireGuard UI's database before applying.
+      // Otherwise the next UI apply regenerates the generic config and overwrites the fix.
+      deps.vpn.updateSettings(managed.id, {
+        address: expectedAddress,
+        port: expectedPort,
+        mtu: 1420,
+        table: 'off',
+        postUp,
+        postDown,
+      }, 'Honey Preflight Fix');
+      try {
+        await deps.vpn.apply({ ifaceId: managed.id, restart: true });
+      } catch (err) {
+        let diagnostic = '';
+        try { diagnostic = (await runDynamic(['verify', iface])).output; }
+        catch (verifyErr) { diagnostic = verifyErr.message; }
+        throw new HttpError(409, 'Config Honey đã được lưu vào WireGuard UI DB nhưng restart thất bại: ' + err.message + '\n' + diagnostic);
+      }
+      const preflight = await runDynamic(['preflight', iface]);
+      const verify = await runDynamic(['verify', iface]);
+      return { output: [normalized.output, 'DB SYNC: Address, ListenPort, Table, MTU và hooks đã lưu trong WireGuard UI.', preflight.output, verify.output].filter(Boolean).join('\n') };
     }
     if (action === 'dry-run') return runDynamic(['watchdog', '--dry-run']);
     if (action === 'watchdog') return runDynamic(['watchdog']);

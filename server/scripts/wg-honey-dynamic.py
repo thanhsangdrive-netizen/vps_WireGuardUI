@@ -266,6 +266,43 @@ def canonical_hooks(info):
     return tprio, up, down
 
 
+def strip_existing_honey_hooks(command, key, info):
+    """Keep WireGuard UI firewall hooks, but remove prior Honey route hooks before regenerating them."""
+    iface = info['iface']
+    cidr = info['cidr']
+    table = info['table']
+    kept = []
+    for part in str(command).split(';'):
+        part = part.strip()
+        if not part:
+            continue
+        honey = False
+        if key == 'PostUp':
+            honey = (
+                part == 'sysctl -w net.ipv4.ip_forward=1'
+                or (part.startswith('ip rule add priority ') and f'from {cidr} table {table}' in part)
+                or (part.startswith('ip route replace default via ') and f'table {table}' in part)
+                or (part.startswith('ip route replace ') and f'{cidr} dev {iface} table {table}' in part)
+                or (part.startswith('ip route replace ') and f'table {table}' in part and UPLINK_NET in part)
+                or part == f'iptables -A FORWARD -i {iface} -j ACCEPT'
+                or part == f'iptables -A FORWARD -o {iface} -j ACCEPT'
+                or part == f'iptables -t nat -A POSTROUTING -s {cidr} -o {UPLINK} -j MASQUERADE'
+            )
+        else:
+            honey = (
+                (part.startswith('ip rule del priority ') and f'from {cidr} table {table}' in part)
+                or (part.startswith('ip route del default via ') and f'table {table}' in part)
+                or (part.startswith('ip route del ') and f'{cidr} dev {iface} table {table}' in part)
+                or (part.startswith('ip route del ') and f'table {table}' in part and UPLINK_NET in part)
+                or part == f'iptables -D FORWARD -i {iface} -j ACCEPT 2>/dev/null || true'
+                or part == f'iptables -D FORWARD -o {iface} -j ACCEPT 2>/dev/null || true'
+                or part == f'iptables -t nat -D POSTROUTING -s {cidr} -o {UPLINK} -j MASQUERADE 2>/dev/null || true'
+            )
+        if not honey:
+            kept.append(part)
+    return kept
+
+
 def normalize_new(path, force=False):
     info = router_info(path)
     if not force and info['n'] < 6 and '# WGUI-Honey-managed' not in path.read_text(encoding='utf-8'):
@@ -283,10 +320,14 @@ def normalize_new(path, force=False):
 
     _, up, down = canonical_hooks(info)
     known_prefixes = ('sysctl ', 'ip route ', 'ip -4 route ', 'ip rule ', 'ip -4 rule ', 'iptables ')
+    preserved_hooks = {'PostUp': [], 'PostDown': []}
     for key in ('PostUp', 'PostDown'):
         for command in data['hooks'][key]:
             if not command.startswith(known_prefixes):
                 raise RuntimeError(f'{path.name}: hook tùy chỉnh chưa được tự động thay thế: {key} = {command[:160]}')
+            for part in strip_existing_honey_hooks(command, key, info):
+                if part not in preserved_hooks[key]:
+                    preserved_hooks[key].append(part)
 
     fixed_addresses = list(dict.fromkeys(info['address'] if x == info['cidr'] else x for x in current_addresses))
     if info['address'] not in fixed_addresses:
@@ -301,6 +342,8 @@ def normalize_new(path, force=False):
         sm = re.match(r'^\s*\[([^]]+)\]\s*$', raw)
         if sm:
             if in_interface and not inserted_hooks:
+                result.extend(f'PostUp = {c}' for c in preserved_hooks['PostUp'])
+                result.extend(f'PostDown = {c}' for c in preserved_hooks['PostDown'])
                 result.extend(f'PostUp = {c}' for c in up)
                 result.extend(f'PostDown = {c}' for c in down)
                 inserted_hooks = True
@@ -332,6 +375,8 @@ def normalize_new(path, force=False):
         result.append(raw)
 
     if in_interface and not inserted_hooks:
+        result.extend(f'PostUp = {c}' for c in preserved_hooks['PostUp'])
+        result.extend(f'PostDown = {c}' for c in preserved_hooks['PostDown'])
         result.extend(f'PostUp = {c}' for c in up)
         result.extend(f'PostDown = {c}' for c in down)
     if not interface_seen:
@@ -940,9 +985,68 @@ def watchdog(dry=False):
 
 
 
+def fix_config_only(iface):
+    if not re.fullmatch(r'wg-honey-r[1-9][0-9]{0,2}', iface):
+        raise RuntimeError('Chỉ cho phép sửa wg-honey-rN; wg0/wg1 được bảo vệ')
+    path = ROOT / (iface + '.conf')
+    if not path.is_file():
+        raise RuntimeError(f'Không tìm thấy cấu hình {path}')
+    errors_before = preflight_one(path)
+    print(f'=== CHECK: {iface} ===')
+    if errors_before:
+        for error in errors_before:
+            print(' - ' + error)
+    print(f'=== FIX CONFIG: {iface} ===')
+    changed = normalize_new(path, force=True)
+    errors_after = preflight_one(path)
+    if errors_after:
+        print('FIX FAILED: config vẫn không đạt Preflight.')
+        for error in errors_after:
+            print(' - ' + error)
+        return 1
+    print(f'CONFIG FIX PASS: {iface}; backup đã lưu nếu có thay đổi.')
+    print('Các hook firewall WireGuard UI được giữ lại và hook Honey routing được đồng bộ.')
+    return 0
+
+
+def verify_started(iface):
+    if not re.fullmatch(r'wg-honey-r[1-9][0-9]{0,2}', iface):
+        raise RuntimeError('Chỉ cho phép kiểm tra wg-honey-rN; wg0/wg1 được bảo vệ')
+    path = ROOT / (iface + '.conf')
+    unit = f'wg-quick@{iface}.service'
+    failures = preflight_one(path) if path.is_file() else [f'Không tìm thấy {path}']
+    active = run(['systemctl', 'is-active', '--quiet', unit], timeout=15)
+    if active.returncode != 0:
+        failures.append(f'{unit} chưa active.')
+    link = run(['ip', 'link', 'show', 'dev', iface], timeout=15)
+    if link.returncode != 0:
+        failures.append(f'Interface {iface} không tồn tại.')
+    wg_state = run(['wg', 'show', iface], timeout=15)
+    if wg_state.returncode != 0:
+        failures.append(f'wg show {iface} thất bại: {(wg_state.stderr or wg_state.stdout).strip()}')
+    if failures:
+        print(f'POST-CHECK FAILED: {iface}')
+        for failure in failures:
+            print(' - ' + failure)
+        status = run(['systemctl', 'status', unit, '--no-pager', '-l'], timeout=20)
+        journal = run(['journalctl', '-u', unit, '-n', '60', '--no-pager', '-o', 'short-iso'], timeout=20)
+        if status.stdout or status.stderr:
+            print('--- systemctl status ---')
+            print((status.stdout or status.stderr)[-5000:])
+        if journal.stdout or journal.stderr:
+            print('--- journalctl (last 60 lines) ---')
+            print((journal.stdout or journal.stderr)[-9000:])
+        return 1
+    current = parse_config(path)
+    print(f'POST-CHECK PASS: {iface}; Preflight PASS, systemd active, interface exists, wg show OK.')
+    if router_info(path)['peer_ip'] not in current['peer_allowed']:
+        print('NOTE: chưa có Router peer; tunnel interface đã chạy nhưng chưa có handshake/traffic.')
+    return 0
+
+
 def main():
     if len(sys.argv) < 2:
-        print('Usage: wg-honey-dynamic.py {guard|preflight|fix|watchdog} [interface|--dry-run]')
+        print('Usage: wg-honey-dynamic.py {guard|preflight|fix-config|fix|verify|watchdog} [interface|--dry-run]')
         return 2
     command = sys.argv[1].lower()
     args = sys.argv[2:]
@@ -961,6 +1065,16 @@ def main():
             print('Usage: wg-honey-dynamic.py preflight [interface]')
             return 2
         return preflight(args[0] if args else None)
+    if command == 'fix-config':
+        if len(args) != 1:
+            print('Usage: wg-honey-dynamic.py fix-config <wg-honey-rN>')
+            return 2
+        return fix_config_only(args[0])
+    if command == 'verify':
+        if len(args) != 1:
+            print('Usage: wg-honey-dynamic.py verify <wg-honey-rN>')
+            return 2
+        return verify_started(args[0])
     if command == 'fix':
         if len(args) != 1:
             print('Usage: wg-honey-dynamic.py fix <wg-honey-rN>')
