@@ -141,7 +141,7 @@ function registerWatchdogRoutes(router) {
       Promise.resolve(readState()),
       ...[...UNITS].map(unitStatus),
     ]);
-    return { ...statusDto(state, units), installation: { installerPresent: fs.existsSync(INSTALL_SCRIPT), configured: readTelegramEnv().configured } };
+    return { ...statusDto(state, units), installation: { installerPresent: fs.existsSync(INSTALL_SCRIPT), uninstallerPresent: fs.existsSync(UNINSTALL_SCRIPT), installed: fs.existsSync(MONITOR_BIN) || fs.existsSync(BOT_BIN), configured: readTelegramEnv().configured } };
   });
 
   router.get('/api/watchdog/logs', async (ctx) => {
