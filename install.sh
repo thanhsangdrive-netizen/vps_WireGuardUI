@@ -479,19 +479,27 @@ if [[ -f "$DYNAMIC_SRC" ]]; then
     python3 -m py_compile "$DYNAMIC_DST" || die "Managed Honey watchdog Python source failed syntax validation."
     ok "Managed Honey dynamic watchdog installed (existing wrapper path preserved)"
 
-    # Keep the wg-quick ExecStartPre preflight in sync with the same source used
-    # by the UI's Preflight/Fix action. The previous host-installed checker
-    # drifted from this script and blocked valid, repaired Honey interfaces.
+    # Install the same Preflight implementation used by the UI and Fix action.
+    # This replaces the old independently-maintained checker that drifted and
+    # rejected configs after the UI repaired them.
+    PREFLIGHT_SRC="$INSTALL_DIR/app/server/scripts/wg-honey-preflight.sh"
     PREFLIGHT_DST="/usr/local/sbin/wg-honey-preflight"
-    if [[ -f "$PREFLIGHT_DST" ]] && ! grep -q "wgui-managed-honey-preflight-v1" "$PREFLIGHT_DST"; then
-      cp -a "$PREFLIGHT_DST" "$PREFLIGHT_DST.bak-$(date +%Y%m%d-%H%M%S)"
+    if [[ -f "$PREFLIGHT_SRC" ]]; then
+      if [[ -f "$PREFLIGHT_DST" ]] && ! grep -q "wgui-managed-honey-preflight-v1" "$PREFLIGHT_DST"; then
+        cp -a "$PREFLIGHT_DST" "$PREFLIGHT_DST.bak-$(date +%Y%m%d-%H%M%S)"
+      fi
+      install -o root -g root -m 750 "$PREFLIGHT_SRC" "$PREFLIGHT_DST"
+      systemctl daemon-reload
+      ok "wg-quick Honey preflight synced with managed Preflight source"
+    else
+      warn "Managed Honey preflight source is missing from this app build."
     fi
-    cat > "$PREFLIGHT_DST" <<'PREFLIGHT_EOF'
-#!/bin/sh
-# wgui-managed-honey-preflight-v1
-set -eu
-iface="${1:-}"
-if ! printf '%s\n' "$iface" | grep -Eq '^wg-honey-r([1-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|250)
+  else
+    warn "python3 is missing; Honey dynamic watchdog and preflight cannot run."
+  fi
+fi
+
+# Install a persistent watchdog timer for the managed Honey dynamic script.
 # It is a no-op when no wg-honey-rN configs exist; it never touches wg0.
 if [[ -x "$DYNAMIC_DST" && -x /usr/bin/python3 ]]; then
   cat > "$HONEY_WATCHDOG_UNIT" <<EOF
