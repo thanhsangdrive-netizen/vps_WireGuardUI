@@ -156,7 +156,7 @@ export default function WatchdogPage(_props: PageProps) {
             </div>
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="grid gap-1.5 text-sm"><span>Token bot Telegram</span><input type="password" autoComplete="new-password" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} placeholder={data.installation?.configured ? 'Để trống nếu muốn giữ token hiện tại' : '123456:bot-token'} className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
-              <label className="grid gap-1.5 text-sm"><span>Chat ID Telegram</span><input type="text" inputMode="numeric" autoComplete="off" value={telegramChatId} onChange={(e) => setTelegramChatId(e.target.value)} placeholder={data.installation?.configured ? 'Để trống nếu muốn giữ Chat ID hiện tại' : 'Your chat ID'} className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
+              <label className="grid gap-1.5 text-sm"><span>Chat ID Telegram</span><input type="text" inputMode="numeric" autoComplete="off" value={telegramChatId} onChange={(e) => setTelegramChatId(e.target.value)} placeholder={data.installation?.configured ? 'Để trống nếu muốn giữ Chat ID hiện tại' : 'Chat ID của bạn'} className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
             </div>
             <p className="text-xs text-muted-foreground">Cấu hình được lưu tại /etc/wg-honey-telegram.env với quyền 600. Token không được gửi ngược về trình duyệt. Có thể cập nhật riêng từng trường, trường còn lại sẽ được giữ nguyên.</p>
             <div className="flex flex-wrap gap-2">
@@ -207,7 +207,7 @@ export default function WatchdogPage(_props: PageProps) {
       <section className="grid gap-3">
         <SectionTitle title="IP Internet đầu ra Docker" description="IP public và kết quả kết nối gần nhất của các network Honeygain." />
         {data.networks.length ? <Card><CardContent className="divide-y py-2">
-          {data.networks.map((n) => <div key={n.name} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"><div><div className="font-mono">{n.name}</div><div className="text-xs text-muted-foreground">{n.checkedAt ? new Date(n.checkedAt * 1000).toLocaleString() : 'Not checked yet'}</div></div><div className="flex items-center gap-2"><Badge variant="outline">{n.ip || 'No IP'}</Badge><Badge variant="outline" className={n.ok ? 'border-success-border bg-success-soft text-success' : 'border-warning-border bg-warning-soft text-warning'}>{n.ok ? 'OK' : `Lỗi ${n.failures}×`}</Badge></div></div>)}
+          {data.networks.map((n) => <div key={n.name} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm"><div><div className="font-mono">{n.name}</div><div className="text-xs text-muted-foreground">{n.checkedAt ? new Date(n.checkedAt * 1000).toLocaleString() : 'Chưa kiểm tra'}</div></div><div className="flex items-center gap-2"><Badge variant="outline">{n.ip || 'Chưa có IP'}</Badge><Badge variant="outline" className={n.ok ? 'border-success-border bg-success-soft text-success' : 'border-warning-border bg-warning-soft text-warning'}>{n.ok ? 'Ổn' : `Lỗi ${n.failures}×`}</Badge></div></div>)}
         </CardContent></Card> : <Card><CardContent className="py-6 text-sm text-muted-foreground">Chưa ghi nhận network Docker Honeygain nào.</CardContent></Card>}
       </section>
 
