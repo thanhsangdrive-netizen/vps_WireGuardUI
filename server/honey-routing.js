@@ -389,7 +389,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
               run('ip', ['-4', 'rule', 'show']).catch(() => ''),
             ]);
             const routeLines = routes.split('\n').filter(Boolean);
-            const hasDefault = routeLines.some((line) => new RegExp('^default\\\\s+dev\\\\s+' + p.interfaceName + '(?:\\\\s|$)').test(line.trim()));
+            const hasDefault = routeLines.some((line) => new RegExp('^default\\s+dev\\s+' + p.interfaceName + '(?:\\s|$)').test(line.trim()));
             const hasConnected = routeLines.some((line) => line.trim().startsWith(p.subnet + ' dev ' + p.bridgeName));
             const hasPolicy = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
             if (hasDefault && hasConnected && hasPolicy) {
