@@ -482,7 +482,7 @@ function registerHoneyRoutingRoutes(router, deps) {
     host: { linux: process.platform === 'linux', mock: !!deps.config.mock, dockerSocket: fs.existsSync('/var/run/docker.sock') },
   }));
   router.post('/api/honey-routing/host-profiles/:id/delete', (ctx) => manager.deleteHostProfile(ctx.params.id));
-  router.post('/api/honey-routing/dynamic/:action', (ctx) => {
+  router.post('/api/honey-routing/dynamic/:action', async (ctx) => {
     const action = String(ctx.params.action || '');
     if (action === 'preflight') {
       const iface = String(ctx.body.interfaceName || '').trim();
