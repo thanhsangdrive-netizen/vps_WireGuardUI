@@ -433,6 +433,8 @@ PREV_COMMIT="$(app_commit "$INSTALL_DIR/app")"
 rm -rf "$INSTALL_DIR/app.new"
 mkdir -p "$INSTALL_DIR/app.new"
 cp -r "$SRC/server" "$SRC/public" "$SRC/package.json" "$INSTALL_DIR/app.new/"
+# Keep the optional Telegram watchdog installer beside the deployed app for one-click setup from the UI.
+if [[ -d "$SRC/watchdog" ]]; then cp -r "$SRC/watchdog" "$INSTALL_DIR/app.new/"; fi
 if [[ -f "$SRC/LICENSE" ]]; then cp "$SRC/LICENSE" "$INSTALL_DIR/app.new/"; fi
 # From a git checkout, record the commit (a git archive or GitHub tarball has it filled in already)
 if [[ -z "$(app_commit "$INSTALL_DIR/app.new")" && -e "$SRC/.git" ]] && command -v git >/dev/null 2>&1; then

@@ -27,6 +27,7 @@ type WatchdogStatus = {
   networks: { name: string; ip: string | null; ok: boolean; failures: number; checkedAt: number | null }[];
   pendingAlerts: number;
   units: UnitStatus[];
+  installation?: { installerPresent: boolean; configured: boolean };
 };
 
 function unitLabel(unit: UnitStatus) {
@@ -73,6 +74,8 @@ export default function WatchdogPage(_props: PageProps) {
     refetchInterval: () => document.hidden ? false : 15_000,
   });
   const [logUnit, setLogUnit] = useState('wg-peer-telegram.service');
+  const [telegramToken, setTelegramToken] = useState('');
+  const [telegramChatId, setTelegramChatId] = useState('');
   const logsQ = useApiQuery<{ unit: string; output: string }>(`/api/watchdog/logs?unit=${encodeURIComponent(logUnit)}&lines=60`, {
     refetchInterval: () => document.hidden ? false : 30_000,
   });
@@ -81,6 +84,22 @@ export default function WatchdogPage(_props: PageProps) {
     onSuccess: async (_data, variables) => {
       notify.success(`${variables.action} requested for ${variables.unit}`);
       await refreshAll();
+    },
+    onError: notify.error,
+  });
+
+  const installWatchdog = useMutation({
+    mutationFn: () => post('/api/watchdog/install', {
+      token: telegramToken.trim(),
+      chatId: telegramChatId.trim(),
+    }),
+    onSuccess: async () => {
+      setTelegramToken('');
+      setTelegramChatId('');
+      notify.success('Watchdog installed and services started');
+      await refreshAll();
+      await statusQ.refetch();
+      await logsQ.refetch();
     },
     onError: notify.error,
   });
@@ -101,6 +120,27 @@ export default function WatchdogPage(_props: PageProps) {
         icon={<ShieldCheck className="mt-1 size-6 text-brand-text" />}
         actions={<Button variant="outline" onClick={() => { statusQ.refetch(); logsQ.refetch(); }}><RefreshCw />Refresh</Button>}
       />
+
+      <section className="grid gap-3">
+        <SectionTitle title="Watchdog setup" description="Install the monitor timer and Telegram bot on this VPS. On a new VPS, enter Telegram credentials once; the installer saves them securely and enables the services." />
+        <Card><CardContent className="space-y-3 pt-5">
+          {!data.installation?.installerPresent ? <div className="text-sm text-muted-foreground">Watchdog installer is not packaged with this app version. Update WireGuard UI first.</div> : <>
+            {!data.installation?.configured && <>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="grid gap-1.5 text-sm"><span>Telegram bot token</span><input type="password" autoComplete="off" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} placeholder="123456:bot-token" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
+                <label className="grid gap-1.5 text-sm"><span>Telegram chat ID</span><input type="text" inputMode="numeric" autoComplete="off" value={telegramChatId} onChange={(e) => setTelegramChatId(e.target.value)} placeholder="Your chat ID" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
+              </div>
+              <p className="text-xs text-muted-foreground">Credentials are stored in /etc/wg-honey-telegram.env with permission 600. The token is never returned to the browser.</p>
+            </>}
+            {data.installation?.configured && <p className="text-sm text-muted-foreground">Telegram credentials are configured. Leave the fields empty to reinstall/repair and start the services, or enter both to update credentials.</p>}
+            {data.installation?.configured && <div className="grid gap-2 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm"><span>Update bot token (optional)</span><input type="password" autoComplete="off" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} placeholder="Leave blank to keep current" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
+              <label className="grid gap-1.5 text-sm"><span>Update chat ID (optional)</span><input type="text" inputMode="numeric" autoComplete="off" value={telegramChatId} onChange={(e) => setTelegramChatId(e.target.value)} placeholder="Leave blank to keep current" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
+            </div>}
+            <Button disabled={installWatchdog.isPending || (!data.installation?.configured && !(telegramToken.trim() && telegramChatId.trim())) || (!!(telegramToken.trim() || telegramChatId.trim()) && !(telegramToken.trim() && telegramChatId.trim()))} onClick={() => installWatchdog.mutate()}>{installWatchdog.isPending ? 'Installing…' : data.installation?.configured ? 'Install / repair and start' : 'Install and start watchdog'}</Button>
+          </>}
+        </CardContent></Card>
+      </section>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Card><CardHeader className="pb-2"><CardDescription className="flex items-center gap-2"><Network className="size-4" />WireGuard peers</CardDescription><CardTitle className="text-2xl tabular-nums">{healthyPeers}<span className="text-base font-normal text-muted-foreground"> / {totalPeers}</span></CardTitle></CardHeader><CardContent className="text-xs text-muted-foreground">Within handshake threshold</CardContent></Card>

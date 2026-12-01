@@ -4,12 +4,17 @@
 // WireGuard/Honeygain systemd watchdog. Never expose the monitor's raw state
 // (it contains complete peer public keys) or accept arbitrary command strings.
 const fs = require('node:fs');
+const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { HttpError } = require('./http');
 const execFileAsync = promisify(execFile);
 
 const STATE_FILE = process.env.WG_HONEY_STATE_FILE || '/var/lib/wg-honey-telegram/wg-peer-state.json';
+const ENV_FILE = '/etc/wg-honey-telegram.env';
+const INSTALL_SCRIPT = path.join(__dirname, '..', 'watchdog', 'install.sh');
+const TOKEN_NAMES = ['TELEGRAM_BOT_TOKEN', 'BOT_TOKEN', 'TG_BOT_TOKEN', 'TELEGRAM_TOKEN', 'TOKEN'];
+const CHAT_NAMES = ['TELEGRAM_CHAT_ID', 'CHAT_ID', 'TG_CHAT_ID', 'TELEGRAM_CHATID', 'CHATID'];
 const UNITS = new Set([
   'wg-peer-telegram.timer',
   'wg-peer-telegram.service',
@@ -38,6 +43,41 @@ function readState() {
     if (err.code === 'ENOENT') return {};
     throw new HttpError(503, `Cannot read watchdog state: ${String(err.message).slice(0, 200)}`);
   }
+}
+
+function readTelegramEnv() {
+  const values = new Map();
+  try {
+    for (const line of fs.readFileSync(ENV_FILE, 'utf8').split(/\r?\n/)) {
+      const match = /^([A-Z_]+)=(.*)$/.exec(line.trim());
+      if (!match) continue;
+      let value = match[2].trim();
+      if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+      values.set(match[1], value);
+    }
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw new HttpError(503, 'Cannot read watchdog configuration');
+  }
+  const token = TOKEN_NAMES.map((name) => values.get(name)).find((value) => value && !value.startsWith('replace_with_')) || '';
+  const chatId = CHAT_NAMES.map((name) => values.get(name)).find((value) => value && !value.startsWith('replace_with_')) || '';
+  return { configured: !!(token && chatId), values };
+}
+
+function writeTelegramEnv(token, chatId) {
+  let existing = '';
+  try { existing = fs.readFileSync(ENV_FILE, 'utf8'); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+  const aliases = new Set([...TOKEN_NAMES, ...CHAT_NAMES]);
+  const preserved = existing.split(/\r?\n/).filter((line) => {
+    const match = /^([A-Z_]+)=/.exec(line.trim());
+    return !match || !aliases.has(match[1]);
+  }).filter(Boolean);
+  preserved.push(`TELEGRAM_BOT_TOKEN=${token}`, `TELEGRAM_CHAT_ID=${chatId}`);
+  const content = preserved.join('\n') + '\n';
+  const tmp = `${ENV_FILE}.tmp-${process.pid}`;
+  fs.mkdirSync(path.dirname(ENV_FILE), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(tmp, content, { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, ENV_FILE);
 }
 
 function shortKey(key) {
@@ -98,7 +138,7 @@ function registerWatchdogRoutes(router) {
       Promise.resolve(readState()),
       ...[...UNITS].map(unitStatus),
     ]);
-    return statusDto(state, units);
+    return { ...statusDto(state, units), installation: { installerPresent: fs.existsSync(INSTALL_SCRIPT), configured: readTelegramEnv().configured } };
   });
 
   router.get('/api/watchdog/logs', async (ctx) => {
@@ -108,6 +148,27 @@ function registerWatchdogRoutes(router) {
     const lines = Number.isInteger(requested) ? Math.max(10, Math.min(120, requested)) : 60;
     const output = await run('journalctl', ['-u', unit, '-n', String(lines), '--no-pager', '-o', 'short-iso'], 10000);
     return { unit, lines, output };
+  });
+
+  router.post('/api/watchdog/install', async (ctx) => {
+    if (typeof process.getuid === 'function' && process.getuid() !== 0) {
+      throw new HttpError(403, 'Watchdog installation requires the WireGuard UI service to run as root');
+    }
+    if (!fs.existsSync(INSTALL_SCRIPT)) {
+      throw new HttpError(503, 'Watchdog installer is missing from this installation. Update WireGuard UI first.');
+    }
+    const token = String(ctx.body.token || '').trim();
+    const chatId = String(ctx.body.chatId || '').trim();
+    if (token || chatId) {
+      if (!token || !chatId) throw new HttpError(400, 'Enter both Telegram bot token and chat ID');
+      if (!/^\d{6,}:[A-Za-z0-9_-]{20,}$/.test(token)) throw new HttpError(400, 'Telegram bot token format is invalid');
+      if (!/^-?\d{1,20}$/.test(chatId)) throw new HttpError(400, 'Telegram chat ID must be numeric');
+      writeTelegramEnv(token, chatId);
+    } else if (!readTelegramEnv().configured) {
+      throw new HttpError(400, 'Telegram credentials are not configured yet');
+    }
+    const output = await run('bash', [INSTALL_SCRIPT], 60000);
+    return { ok: true, configured: readTelegramEnv().configured, output: output.slice(-1200) };
   });
 
   router.post('/api/watchdog/action', async (ctx) => {
