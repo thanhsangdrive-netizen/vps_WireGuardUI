@@ -156,8 +156,73 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       throw err;
     }
   }
+  async function scanHostProfiles() {
+    if (config.mock || process.platform !== 'linux') return [];
+    const rules = await run('ip', ['-4', 'rule', 'show']).catch(() => '');
+    const parsedRules = rules.split('\\n').map((line) => {
+      const m = /^\\s*(\\d+):\\s+from\\s+(\\S+)\\s+lookup\\s+(\\S+)/.exec(line);
+      return m ? { priority: Number(m[1]), subnet: m[2], table: m[3] } : null;
+    }).filter(Boolean);
+    const found = [];
+    for ( (const rule of parsedRules) ) {
+      const routes = await run('ip', ['-4', 'route', 'show', 'table', rule.table]).catch(() => '');
+      const lines = routes.split('\\n').filter(Boolean);
+      const def = lines.find((line) => /^default\\s+dev\\s+\\S+/.test(line));
+      const local = lines.find((line) => line.includes(rule.subnet + ' dev '));
+      if (!def || !local) continue;
+      const iface = /\\bdev\\s+(\\S+)/.exec(def)?.[1];
+      const bridge = /\\bdev\\s+(\\S+)/.exec(local)?.[1];
+      if (!iface || !bridge || !iface.startsWith('wg-honey-') || !bridge.startsWith('br-honey-')) continue;
+      const networks = await run('docker', ['network', 'ls', '--format', '{{.Name}}']).catch(() => '');
+      let networkName = '';
+      for (const name of networks.split('\\n').filter(Boolean)) {
+        const raw = await run('docker', ['network', 'inspect', name]).catch(() => '');
+        if (!raw) continue;
+        try {
+          const n = JSON.parse(raw)[0], cfg = n.IPAM?.Config?.[0] || {};
+          const actualBridge = n.Options?.['com.docker.network.bridge.name'] || (n.Id ? 'br-' + n.Id.slice(0, 12) : '');
+          if (cfg.Subnet === rule.subnet && actualBridge === bridge) { networkName = n.Name; break; }
+        } catch {}
+      }
+      found.push({
+        id: 'host:' + iface + ':' + rule.subnet, name: iface.replace(/^wg-honey-/, 'Honey-').toUpperCase(),
+        interfaceName: iface, subnet: rule.subnet, bridgeName: bridge, networkName,
+        table: rule.table, priority: rule.priority, configured: true, imported: true,
+      });
+    }
+    return found;
+  }
+  async function deleteHostProfile(id) {
+    if (config.mock || process.platform !== 'linux') throw new HttpError(409, 'Host profile cleanup requires a real Linux host');
+    const profile = (await scanHostProfiles()).find((p) => p.id === String(id));
+    if (!profile) throw new HttpError(404, 'Live routing profile not found; refresh the host scan');
+    if (profile.networkName) {
+      const raw = await docker(['network', 'inspect', profile.networkName]);
+      const network = JSON.parse(raw)[0];
+      if (Object.keys(network.Containers || {}).length) throw new HttpError(409, 'Docker network still has attached containers. Stop/remove or disconnect them before deleting this profile.');
+    }
+    const routes = await run('ip', ['-4', 'route', 'show', 'table', String(profile.table)]).catch(() => '');
+    const routeLines = routes.split('\\n').filter(Boolean);
+    for (const line of routeLines) {
+      const args = line.split(/\\s+/);
+      if (line.startsWith('default dev ' + profile.interfaceName) ||
+          line.startsWith(profile.subnet + ' dev ' + profile.bridgeName)) {
+        await run('ip', ['-4', 'route', 'del'].concat(args.slice(0, args.length - (args.includes('scope') ? 2 : 0)), ['table', String(profile.table)]).flat()).catch(() => {});
+      }
+    }
+    await run('ip', ['-4', 'rule', 'del', 'priority', String(profile.priority), 'from', profile.subnet, 'table', String(profile.table)]).catch(() => {});
+    await run('iptables', ['-w', '-D', 'DOCKER-USER', '-i', profile.bridgeName, '-o', profile.interfaceName, '-s', profile.subnet, '-j', 'ACCEPT']).catch(() => {});
+    await run('iptables', ['-w', '-D', 'DOCKER-USER', '-i', profile.interfaceName, '-o', profile.bridgeName, '-d', profile.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']).catch(() => {});
+    await run('iptables', ['-w', '-D', 'FORWARD', '-i', profile.bridgeName, '-o', profile.interfaceName, '-s', profile.subnet, '-j', 'ACCEPT']).catch(() => {});
+    await run('iptables', ['-w', '-D', 'FORWARD', '-i', profile.interfaceName, '-o', profile.bridgeName, '-d', profile.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']).catch(() => {});
+    await run('iptables', ['-w', '-t', 'nat', '-D', 'POSTROUTING', '-s', profile.subnet, '-o', profile.interfaceName, '-j', 'MASQUERADE']).catch(() => {});
+    if (profile.networkName) await docker(['network', 'rm', profile.networkName]);
+    return { ok: true, deleted: profile.id, interfaceName: profile.interfaceName, networkName: profile.networkName };
+  }
   return {
     list: () => profiles.map((p) => Object.assign({}, p)),
+    scanHostProfiles,
+    deleteHostProfile,
     async create(body) {
       const v = validateProfile(body);
       if (profiles.some((p) => p.subnet === v.subnet || p.table === v.table || p.priority === v.priority || p.priority + 1 === v.priority || p.priority === v.priority + 1 || p.bridgeName === v.bridgeName || p.networkName === v.networkName))
@@ -218,10 +283,12 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
 function registerHoneyRoutingRoutes(router, deps) {
   const manager = createHoneyRouting(deps);
   manager.restore().catch((e) => deps.log?.warn?.('Docker routing restore failed: ' + e.message));
-  router.get('/api/honey-routing', () => ({
+  router.get('/api/honey-routing', async () => ({
     profiles: manager.list(),
+    hostProfiles: await manager.scanHostProfiles(),
     host: { linux: process.platform === 'linux', mock: !!deps.config.mock, dockerSocket: fs.existsSync('/var/run/docker.sock') },
   }));
+  router.post('/api/honey-routing/host-profiles/:id/delete', (ctx) => manager.deleteHostProfile(ctx.params.id));
   router.post('/api/honey-routing/profiles', (ctx) => manager.create(ctx.body));
   router.post('/api/honey-routing/profiles/:id/setup', (ctx) => manager.setup(ctx.params.id));
   router.get('/api/honey-routing/profiles/:id/containers', (ctx) => manager.containers(ctx.params.id));
