@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
   Activity, AlertTriangle, CheckCircle2, Container, Network, Play, RefreshCw,
-  RotateCw, ScrollText, Server, ShieldCheck, Square,
+  RotateCw, ScrollText, Server, ShieldCheck, Square, Save, Trash2,
 } from 'lucide-react';
 import type { PageProps } from '@/app/routes';
 import { get, post } from '@/lib/api';
@@ -27,7 +27,7 @@ type WatchdogStatus = {
   networks: { name: string; ip: string | null; ok: boolean; failures: number; checkedAt: number | null }[];
   pendingAlerts: number;
   units: UnitStatus[];
-  installation?: { installerPresent: boolean; configured: boolean };
+  installation?: { installerPresent: boolean; uninstallerPresent?: boolean; installed?: boolean; configured: boolean };
 };
 
 function unitLabel(unit: UnitStatus) {
@@ -79,6 +79,31 @@ export default function WatchdogPage(_props: PageProps) {
   const logsQ = useApiQuery<{ unit: string; output: string }>(`/api/watchdog/logs?unit=${encodeURIComponent(logUnit)}&lines=60`, {
     refetchInterval: () => document.hidden ? false : 30_000,
   });
+  const configureWatchdog = useMutation({
+    mutationFn: () => post('/api/watchdog/configure', {
+      token: telegramToken.trim(),
+      chatId: telegramChatId.trim(),
+    }),
+    onSuccess: async () => {
+      setTelegramToken('');
+      setTelegramChatId('');
+      notify.success('Telegram configuration saved securely');
+      await statusQ.refetch();
+    },
+    onError: notify.error,
+  });
+
+  const uninstallWatchdog = useMutation({
+    mutationFn: () => post('/api/watchdog/uninstall', {}),
+    onSuccess: async () => {
+      notify.success('Watchdog uninstalled; monitor state was preserved');
+      await refreshAll();
+      await statusQ.refetch();
+      await logsQ.refetch();
+    },
+    onError: notify.error,
+  });
+
   const action = useMutation({
     mutationFn: (payload: { unit: string; action: 'start' | 'stop' | 'restart' }) => post('/api/watchdog/action', payload),
     onSuccess: async (_data, variables) => {
@@ -122,22 +147,23 @@ export default function WatchdogPage(_props: PageProps) {
       />
 
       <section className="grid gap-3">
-        <SectionTitle title="Watchdog setup" description="Install the monitor timer and Telegram bot on this VPS. On a new VPS, enter Telegram credentials once; the installer saves them securely and enables the services." />
-        <Card><CardContent className="space-y-3 pt-5">
-          {!data.installation?.installerPresent ? <div className="text-sm text-muted-foreground">Watchdog installer is not packaged with this app version. Update WireGuard UI first.</div> : <>
-            {!data.installation?.configured && <>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <label className="grid gap-1.5 text-sm"><span>Telegram bot token</span><input type="password" autoComplete="off" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} placeholder="123456:bot-token" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
-                <label className="grid gap-1.5 text-sm"><span>Telegram chat ID</span><input type="text" inputMode="numeric" autoComplete="off" value={telegramChatId} onChange={(e) => setTelegramChatId(e.target.value)} placeholder="Your chat ID" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
-              </div>
-              <p className="text-xs text-muted-foreground">Credentials are stored in /etc/wg-honey-telegram.env with permission 600. The token is never returned to the browser.</p>
-            </>}
-            {data.installation?.configured && <p className="text-sm text-muted-foreground">Telegram credentials are configured. Leave the fields empty to reinstall/repair and start the services, or enter both to update credentials.</p>}
-            {data.installation?.configured && <div className="grid gap-2 sm:grid-cols-2">
-              <label className="grid gap-1.5 text-sm"><span>Update bot token (optional)</span><input type="password" autoComplete="off" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} placeholder="Leave blank to keep current" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
-              <label className="grid gap-1.5 text-sm"><span>Update chat ID (optional)</span><input type="text" inputMode="numeric" autoComplete="off" value={telegramChatId} onChange={(e) => setTelegramChatId(e.target.value)} placeholder="Leave blank to keep current" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
-            </div>}
-            <Button disabled={installWatchdog.isPending || (!data.installation?.configured && !(telegramToken.trim() && telegramChatId.trim())) || (!!(telegramToken.trim() || telegramChatId.trim()) && !(telegramToken.trim() && telegramChatId.trim()))} onClick={() => installWatchdog.mutate()}>{installWatchdog.isPending ? 'Installing…' : data.installation?.configured ? 'Install / repair and start' : 'Install and start watchdog'}</Button>
+        <SectionTitle title="Watchdog management" description="Install, configure Telegram credentials, repair services, or completely remove the watchdog from this VPS." />
+        <Card><CardContent className="space-y-4 pt-5">
+          {!data.installation?.installerPresent ? <p className="text-sm text-muted-foreground">Watchdog installer is not packaged with this app version. Update WireGuard UI first.</p> : <>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Badge variant="outline" className={data.installation?.installed ? 'border-success-border bg-success-soft text-success' : ''}>{data.installation?.installed ? 'Installed' : 'Not installed'}</Badge>
+              <Badge variant="outline">{data.installation?.configured ? 'Telegram configured' : 'Telegram not configured'}</Badge>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm"><span>Telegram bot token</span><input type="password" autoComplete="new-password" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} placeholder={data.installation?.configured ? 'Leave blank to keep current token' : '123456:bot-token'} className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
+              <label className="grid gap-1.5 text-sm"><span>Telegram chat ID</span><input type="text" inputMode="numeric" autoComplete="off" value={telegramChatId} onChange={(e) => setTelegramChatId(e.target.value)} placeholder={data.installation?.configured ? 'Leave blank to keep current chat ID' : 'Your chat ID'} className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
+            </div>
+            <p className="text-xs text-muted-foreground">Configuration is stored in /etc/wg-honey-telegram.env with permission 600. The token is never returned to the browser. Configure can update either field while preserving the other.</p>
+            <div className="flex flex-wrap gap-2">
+              <Button disabled={installWatchdog.isPending || (!data.installation?.configured && !(telegramToken.trim() && telegramChatId.trim())) || (!!(telegramToken.trim() || telegramChatId.trim()) && !(telegramToken.trim() && telegramChatId.trim()))} onClick={() => installWatchdog.mutate()}>{installWatchdog.isPending ? 'Installing…' : data.installation?.installed ? 'Install / repair & start' : 'Install & start watchdog'}</Button>
+              <Button variant="outline" disabled={configureWatchdog.isPending || !(telegramToken.trim() || telegramChatId.trim()) || (!data.installation?.configured && !(telegramToken.trim() && telegramChatId.trim()))} onClick={() => configureWatchdog.mutate()}><Save />{configureWatchdog.isPending ? 'Saving…' : 'Save configuration'}</Button>
+              <Button variant="destructive" disabled={uninstallWatchdog.isPending || !data.installation?.installed || !data.installation?.uninstallerPresent} onClick={() => { if (window.confirm('Uninstall the watchdog services and remove the Telegram token? The monitor state/history will be preserved.')) uninstallWatchdog.mutate(); }}><Trash2 />{uninstallWatchdog.isPending ? 'Uninstalling…' : 'Uninstall watchdog'}</Button>
+            </div>
           </>}
         </CardContent></Card>
       </section>
