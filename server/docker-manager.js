@@ -1,13 +1,17 @@
 'use strict';
 
+// Docker host manager. Commands are executed with execFile (never through a shell).
+// API intentionally avoids environment variables and secret-bearing inspect fields.
 const { execFile } = require('node:child_process');
 const { HttpError } = require('./http');
 
-function runDocker(args, timeout = 30000) {
+function runDocker(args, timeout = 30000, maxBuffer = 16 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
-    execFile('docker', args, { timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(String(stderr || err.message).trim()));
-      else resolve(String(stdout || '').trim());
+    execFile('docker', args, { timeout, maxBuffer, windowsHide: true }, (err, stdout, stderr) => {
+      if (err) {
+        const message = String(stderr || err.message || 'Docker command failed').trim().slice(0, 4000);
+        reject(new Error(message));
+      } else resolve(String(stdout || '').trim());
     });
   });
 }
@@ -18,56 +22,228 @@ function parseJsonLines(raw) {
   }).filter(Boolean);
 }
 
+function parseSize(value) {
+  const m = String(value || '').trim().match(/^([\d.]+)\s*(B|kB|KB|MB|GB|TB|KiB|MiB|GiB|TiB)?$/i);
+  if (!m) return 0;
+  const n = Number(m[1]);
+  const unit = (m[2] || 'B').toLowerCase();
+  const factor = unit === 'kb' || unit === 'kb' ? 1000 : unit === 'mb' ? 1000000 : unit === 'gb' ? 1000000000 : unit === 'tb' ? 1e12
+    : unit === 'kib' ? 1024 : unit === 'mib' ? 1048576 : unit === 'gib' ? 1073741824 : unit === 'tib' ? 1099511627776 : 1;
+  return Number.isFinite(n) ? Math.round(n * factor) : 0;
+}
+
+function validId(value) {
+  return /^[a-f0-9]{12,64}$/i.test(String(value || ''));
+}
+function safeName(value) {
+  return /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/.test(String(value || ''));
+}
+
 function registerDockerRoutes(router, { config, log = console }) {
   const ensureAvailable = async () => {
     if (config.mock) throw new HttpError(409, 'Docker management is disabled in demo/mock mode');
     try { return await runDocker(['version', '--format', '{{.Server.Version}}'], 15000); }
     catch (err) { throw new HttpError(503, 'Docker daemon is unavailable: ' + err.message); }
   };
+  const list = async (args, label) => {
+    try { return parseJsonLines(await runDocker(args)); }
+    catch (err) { throw new HttpError(503, 'Could not list Docker ' + label + ': ' + err.message); }
+  };
+  const inspect = async (kind, id) => {
+    if (!validId(id) && !safeName(id)) throw new HttpError(400, 'Invalid Docker resource identifier');
+    try {
+      const raw = await runDocker([kind, 'inspect', String(id)], 20000);
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr) || !arr[0]) throw new Error('Empty inspect result');
+      return arr[0];
+    } catch (err) { throw new HttpError(404, 'Docker resource not found: ' + err.message); }
+  };
 
   router.get('/api/docker/containers', async () => {
     const version = await ensureAvailable();
-    let raw;
-    try {
-      raw = await runDocker(['ps', '-a', '--no-trunc', '--format', '{{json .}}']);
-    } catch (err) {
-      throw new HttpError(503, 'Could not list Docker containers: ' + err.message);
-    }
-    const containers = parseJsonLines(raw).slice(0, 500).map((c) => ({
-      id: String(c.ID || ''),
-      name: String(c.Names || '').replace(/^\//, ''),
-      image: String(c.Image || ''),
-      command: String(c.Command || ''),
-      created: String(c.CreatedAt || ''),
-      status: String(c.Status || ''),
-      state: String(c.State || '').toLowerCase(),
-      ports: String(c.Ports || ''),
-    })).filter((c) => /^[a-f0-9]{12,64}$/i.test(c.id));
+    const [raw, statsRaw] = await Promise.all([
+      runDocker(['ps', '-a', '--no-trunc', '--format', '{{json .}}']),
+      runDocker(['stats', '--no-stream', '--format', '{{json .}}']).catch(() => ''),
+    ]);
+    const stats = new Map(parseJsonLines(statsRaw).map((s) => [String(s.ID || '').slice(0, 12), s]));
+    const containers = parseJsonLines(raw).slice(0, 500).map((c) => {
+      const st = stats.get(String(c.ID || '').slice(0, 12)) || {};
+      return {
+        id: String(c.ID || ''), name: String(c.Names || '').replace(/^\//, ''),
+        image: String(c.Image || ''), command: String(c.Command || ''),
+        created: String(c.CreatedAt || ''), status: String(c.Status || ''),
+        state: String(c.State || '').toLowerCase(), ports: String(c.Ports || ''),
+        cpu: String(st.CPUPerc || ''), memory: String(st.MemUsage || ''),
+        memoryPercent: String(st.MemPerc || ''), netIO: String(st.NetIO || ''),
+        blockIO: String(st.BlockIO || ''),
+      };
+    }).filter((c) => validId(c.id));
     return { version, containers, truncated: containers.length >= 500 };
+  });
+
+  router.get('/api/docker/overview', async () => {
+    const version = await ensureAvailable();
+    let info = {};
+    try { info = JSON.parse(await runDocker(['info', '--format', '{{json .}}'], 20000)); } catch { /* older engine */ }
+    const [containers, images, networks, volumes] = await Promise.all([
+      list(['ps', '-a', '--no-trunc', '--format', '{{json .}}'], 'containers'),
+      list(['image', 'ls', '--no-trunc', '--format', '{{json .}}'], 'images'),
+      list(['network', 'ls', '--no-trunc', '--format', '{{json .}}'], 'networks'),
+      list(['volume', 'ls', '--format', '{{json .}}'], 'volumes'),
+    ]);
+    const running = containers.filter((c) => String(c.State).toLowerCase() === 'running').length;
+    return {
+      version,
+      host: {
+        name: String(info.Name || ''), os: String(info.OperatingSystem || ''),
+        architecture: String(info.Architecture || ''), kernel: String(info.KernelVersion || ''),
+        storageDriver: String(info.Driver || ''), memoryBytes: Number(info.MemTotal || 0),
+        cpus: Number(info.NCPU || 0), dockerRoot: String(info.DockerRootDir || ''),
+        containers: Number(info.Containers || containers.length),
+        images: Number(info.Images || images.length),
+      },
+      summary: {
+        containers: containers.length, running,
+        stopped: containers.length - running,
+        images: images.length, networks: networks.length, volumes: volumes.length,
+      },
+    };
+  });
+
+  router.get('/api/docker/images', async () => {
+    const version = await ensureAvailable();
+    const rows = await list(['image', 'ls', '--no-trunc', '--format', '{{json .}}'], 'images');
+    const images = rows.slice(0, 1000).map((i) => ({
+      id: String(i.ID || ''), repository: String(i.Repository || ''),
+      tag: String(i.Tag || ''), size: String(i.Size || ''),
+      sizeBytes: parseSize(i.Size), created: String(i.CreatedAt || ''),
+      containers: String(i.Containers || ''),
+    })).filter((i) => validId(i.id));
+    return { version, images, truncated: images.length >= 1000 };
+  });
+
+  router.get('/api/docker/networks', async () => {
+    const version = await ensureAvailable();
+    const rows = await list(['network', 'ls', '--no-trunc', '--format', '{{json .}}'], 'networks');
+    const networks = rows.slice(0, 500).map((n) => ({
+      id: String(n.ID || ''), name: String(n.Name || ''),
+      driver: String(n.Driver || ''), scope: String(n.Scope || ''),
+      created: String(n.CreatedAt || ''), labels: String(n.Labels || ''),
+    })).filter((n) => validId(n.id));
+    return { version, networks };
+  });
+
+  router.get('/api/docker/volumes', async () => {
+    const version = await ensureAvailable();
+    const rows = await list(['volume', 'ls', '--format', '{{json .}}'], 'volumes');
+    const volumes = rows.slice(0, 1000).map((v) => ({
+      name: String(v.Name || ''), driver: String(v.Driver || ''),
+      mountpoint: String(v.Mountpoint || ''), scope: String(v.Scope || ''),
+      labels: String(v.Labels || ''),
+    })).filter((v) => safeName(v.name));
+    return { version, volumes };
+  });
+
+  router.get('/api/docker/containers/:id/inspect', async (ctx) => {
+    await ensureAvailable();
+    const c = await inspect('container', ctx.params.id);
+    const state = c.State || {};
+    const host = c.HostConfig || {};
+    const networkSettings = c.NetworkSettings || {};
+    const mounts = (c.Mounts || []).map((m) => ({
+      type: m.Type, name: m.Name || '', source: m.Source || '',
+      destination: m.Destination || '', mode: m.Mode || '',
+      rw: !!m.RW, propagation: m.Propagation || '',
+    }));
+    return {
+      id: c.Id, name: String(c.Name || '').replace(/^\//, ''),
+      image: c.Config?.Image || '', imageId: c.Image || '',
+      created: c.Created, state: {
+        status: state.Status, running: !!state.Running, paused: !!state.Paused,
+        restarting: !!state.Restarting, exitCode: state.ExitCode,
+        startedAt: state.StartedAt, finishedAt: state.FinishedAt, error: state.Error,
+      },
+      restartPolicy: host.RestartPolicy?.Name || 'no',
+      networkMode: host.NetworkMode || '',
+      ports: networkSettings.Ports || {},
+      networks: Object.entries(networkSettings.Networks || {}).map(([name, n]) => ({
+        name, ip: n.IPAddress || '', gateway: n.Gateway || '',
+        mac: n.MacAddress || '', aliases: n.Aliases || [],
+      })),
+      mounts, labels: c.Config?.Labels || {},
+      command: c.Config?.Cmd || [], entrypoint: c.Config?.Entrypoint || [],
+      workingDir: c.Config?.WorkingDir || '', user: c.Config?.User || '',
+      // Never return Config.Env: it commonly contains credentials.
+    };
+  });
+
+  router.get('/api/docker/containers/:id/logs', async (ctx) => {
+    await ensureAvailable();
+    const id = String(ctx.params.id || '');
+    if (!validId(id) && !safeName(id)) throw new HttpError(400, 'Invalid Docker container identifier');
+    const tail = Math.min(2000, Math.max(1, Number(ctx.query.tail) || 300));
+    const since = Math.max(0, Number(ctx.query.since) || 0);
+    try {
+      const logs = await runDocker(['logs', '--timestamps', '--tail', String(tail), ...(since ? ['--since', String(since)] : []), id], 30000, 8 * 1024 * 1024);
+      return { logs, tail };
+    } catch (err) { throw new HttpError(409, 'Could not read container logs: ' + err.message); }
   });
 
   router.post('/api/docker/containers/:id/action', async (ctx) => {
     await ensureAvailable();
     const id = String(ctx.params.id || '');
-    if (!/^[a-f0-9]{12,64}$/i.test(id)) throw new HttpError(400, 'Invalid Docker container ID');
+    if (!validId(id) && !safeName(id)) throw new HttpError(400, 'Invalid Docker container identifier');
     const action = String(ctx.body.action || '');
     if (!['start', 'stop', 'restart', 'remove'].includes(action)) throw new HttpError(400, 'Unsupported Docker action');
-    let fullId;
-    try {
-      fullId = await runDocker(['inspect', '--format', '{{.Id}}', id], 15000);
-    } catch (err) {
-      throw new HttpError(404, 'Docker container not found: ' + err.message);
-    }
-    if (!/^[a-f0-9]{64}$/i.test(fullId)) throw new HttpError(409, 'Docker returned an invalid container ID');
+    const c = await inspect('container', id);
+    const fullId = String(c.Id || '');
+    if (!validId(fullId) && fullId.length !== 64) throw new HttpError(409, 'Docker returned an invalid container ID');
     try {
       if (action === 'remove') await runDocker(['rm', '-f', fullId], 120000);
       else await runDocker([action, fullId], action === 'stop' || action === 'restart' ? 120000 : 30000);
-    } catch (err) {
-      throw new HttpError(409, 'Docker action failed: ' + err.message);
-    }
+    } catch (err) { throw new HttpError(409, 'Docker action failed: ' + err.message); }
     log.info('Docker container ' + action + ': ' + fullId.slice(0, 12));
     return { ok: true, action, id: fullId };
   });
+
+  router.post('/api/docker/images/:id/action', async (ctx) => {
+    await ensureAvailable();
+    const id = String(ctx.params.id || '');
+    if (!validId(id)) throw new HttpError(400, 'Invalid Docker image ID');
+    const action = String(ctx.body.action || '');
+    if (action !== 'remove') throw new HttpError(400, 'Unsupported Docker image action');
+    const image = await inspect('image', id);
+    try { await runDocker(['image', 'rm', String(image.Id)], 120000); }
+    catch (err) { throw new HttpError(409, 'Image cannot be removed: ' + err.message); }
+    log.info('Docker image removed: ' + String(image.Id).slice(0, 12));
+    return { ok: true, action, id: image.Id };
+  });
+
+  router.post('/api/docker/networks/:id/action', async (ctx) => {
+    await ensureAvailable();
+    const id = String(ctx.params.id || '');
+    if (!validId(id) && !safeName(id)) throw new HttpError(400, 'Invalid Docker network identifier');
+    const action = String(ctx.body.action || '');
+    if (action !== 'remove') throw new HttpError(400, 'Unsupported Docker network action');
+    const network = await inspect('network', id);
+    try { await runDocker(['network', 'rm', String(network.Id)], 30000); }
+    catch (err) { throw new HttpError(409, 'Network cannot be removed (it may be in use): ' + err.message); }
+    log.info('Docker network removed: ' + String(network.Id).slice(0, 12));
+    return { ok: true, action, id: network.Id };
+  });
+
+  router.post('/api/docker/volumes/:name/action', async (ctx) => {
+    await ensureAvailable();
+    const name = String(ctx.params.name || '');
+    if (!safeName(name)) throw new HttpError(400, 'Invalid Docker volume name');
+    const action = String(ctx.body.action || '');
+    if (action !== 'remove') throw new HttpError(400, 'Unsupported Docker volume action');
+    await inspect('volume', name);
+    try { await runDocker(['volume', 'rm', name], 30000); }
+    catch (err) { throw new HttpError(409, 'Volume cannot be removed (it may be in use): ' + err.message); }
+    log.warn('Docker volume removed: ' + name);
+    return { ok: true, action, name };
+  });
 }
 
-module.exports = { registerDockerRoutes, parseJsonLines };
+module.exports = { registerDockerRoutes, parseJsonLines, parseSize, validId, safeName };
