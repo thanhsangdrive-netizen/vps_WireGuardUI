@@ -73,7 +73,7 @@ export default {
   'Delete routing profile': 'Xóa profile điều hướng',
   'Live': 'Đang hoạt động',
   'Honey dynamic watchdog': 'Watchdog Honey động',
-  'Run a read-only preflight, audit-only dry run, or repair the configured Honey tunnels and routing. Watchdog may start or restart Honey interfaces; it does not touch wg0.': 'Chạy preflight chỉ đọc, dry run chỉ kiểm tra hoặc sửa tunnel và routing Honey đã cấu hình. Watchdog có thể khởi động hoặc khởi động lại interface Honey; không tác động wg0.',
+  'Run Preflight, repair and start one Honey interface, audit routing, or repair configured Honey tunnels. The repair action backs up and fixes only the selected wg-honey-rN; it never touches wg0.': 'Chạy Preflight, sửa và khởi động một interface Honey, kiểm tra routing hoặc sửa tunnel Honey. Tác vụ sửa sẽ backup và chỉ xử lý wg-honey-rN được chọn; không tác động wg0.',
   'Preflight': 'Kiểm tra trước',
   'Honey interface to repair': 'Interface Honey cần sửa',
   'Fix config & start': 'Sửa cấu hình & khởi động',
