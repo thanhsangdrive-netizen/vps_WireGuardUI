@@ -48,6 +48,8 @@ const stateTone = (state: string) => state === 'running' ? 'default' : state ===
 export default function DockerPage(_props: PageProps) {
   const [tab, setTab] = useState<TabKey>('containers');
   const [search, setSearch] = useState('');
+  const [imageRef, setImageRef] = useState('');
+  const [pulling, setPulling] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [logTarget, setLogTarget] = useState<ContainerRow | null>(null);
   const [detailTarget, setDetailTarget] = useState<ContainerRow | null>(null);
@@ -86,6 +88,19 @@ export default function DockerPage(_props: PageProps) {
       : action === 'stop' ? t('Stop container "{name}"? Services inside it will become unavailable.', { name: c.name })
       : action === 'restart' ? t('Restart container "{name}"? Active connections may be interrupted.', { name: c.name }) : undefined;
     return mutate('containers', c.id, action, c.name + ' · ' + action, warning);
+  };
+  const pullImage = async () => {
+    const ref = imageRef.trim();
+    if (!ref) { notify.error(t('Enter an image name, for example nginx:alpine')); return; }
+    setPulling(true);
+    try {
+      await post('/api/docker/images/pull', { image: ref });
+      notify.success(t('Image pulled: {image}', { image: ref }));
+      setImageRef('');
+      await imagesQ.refetch();
+      await overview.refetch();
+    } catch (err) { notify.error(err); }
+    finally { setPulling(false); }
   };
   const imageAction = (i: ImageRow) => mutate('images', i.id, 'remove', i.repository + ':' + i.tag,
     t('Remove image {image}? It may fail if a container still references it.', { image: i.repository + ':' + i.tag }));
@@ -183,7 +198,13 @@ export default function DockerPage(_props: PageProps) {
 
       {tab === 'images' && (
         <Card className="gap-0 overflow-hidden shadow-card">
-          <div className="border-b px-4 py-3"><h2 className="font-semibold">{t('Images')}</h2><p className="text-xs text-muted-foreground">{t('Images are templates used to create containers. Removing an image does not remove existing containers.')}</p></div>
+          <div className="grid gap-3 border-b px-4 py-3">
+            <div><h2 className="font-semibold">{t('Images')}</h2><p className="text-xs text-muted-foreground">{t('Images are templates used to create containers. Removing an image does not remove existing containers.')}</p></div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input value={imageRef} onChange={(e) => setImageRef(e.target.value)} placeholder={t('Image name, e.g. nginx:alpine')} className="flex-1" onKeyDown={(e) => { if (e.key === 'Enter') void pullImage(); }} />
+              <Button onClick={pullImage} loading={pulling} disabled={!imageRef.trim()}><ImageIcon />{t('Pull image')}</Button>
+            </div>
+          </div>
           {imagesQ.error ? <ErrorState error={imagesQ.error} onRetry={() => imagesQ.refetch()} /> : <Table><TableHeader><TableRow><TableHead>{t('Repository / tag')}</TableHead><TableHead>{t('Image ID')}</TableHead><TableHead>{t('Size')}</TableHead><TableHead>{t('Created')}</TableHead><TableHead className="text-right">{t('Actions')}</TableHead></TableRow></TableHeader><TableBody>
             {filteredImages.map(i => <TableRow key={i.id+i.repository+i.tag}><TableCell className="min-w-44 font-medium">{i.repository}<p className="text-xs text-muted-foreground">{i.tag}</p></TableCell><TableCell className="font-mono text-xs">{short(i.id)}</TableCell><TableCell>{i.size}</TableCell><TableCell className="text-xs text-muted-foreground">{i.created}</TableCell><TableCell><div className="flex justify-end"><Button size="icon-sm" variant="ghost" title={t('Remove image')} className="text-destructive" disabled={!!busy} loading={busy === 'images:'+i.id+':remove'} onClick={() => imageAction(i)}><Trash2 /></Button></div></TableCell></TableRow>)}
             {!filteredImages.length && <TableRow><TableCell colSpan={5} className="py-10 text-center text-muted-foreground">{t('No matching images')}</TableCell></TableRow>}
