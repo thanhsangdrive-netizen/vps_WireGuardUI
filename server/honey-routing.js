@@ -211,6 +211,8 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     await run('iptables', ['-w', '-D', 'FORWARD', '-i', profile.interfaceName, '-o', profile.bridgeName, '-d', profile.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT']).catch(() => {});
     await run('iptables', ['-w', '-t', 'nat', '-D', 'POSTROUTING', '-s', profile.subnet, '-o', profile.interfaceName, '-j', 'MASQUERADE']).catch(() => {});
     await docker(['network', 'rm', profile.networkName]);
+    profiles = profiles.filter((p) => !(p.interfaceName === profile.interfaceName && p.subnet === profile.subnet && String(p.table) === String(profile.table) && p.networkName === profile.networkName));
+    await save();
     if (store && store.addEvent) store.addEvent('routing', 'Removed live Docker routing profile ' + profile.networkName + ' via ' + profile.interfaceName);
     return { ok: true, deleted: profile.id, interfaceName: profile.interfaceName, networkName: profile.networkName };
   }
