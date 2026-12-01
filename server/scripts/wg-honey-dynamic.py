@@ -805,3 +805,32 @@ def watchdog(dry=False):
         return 0
 
 ubuntu@vpsrecovery:~$
+
+
+def main():
+    if len(sys.argv) < 2:
+        print('Usage: wg-honey-dynamic.py {guard|preflight|watchdog} [interface|--dry-run]')
+        return 2
+    command = sys.argv[1].lower()
+    args = sys.argv[2:]
+    if command == 'guard':
+        if len(args) != 1:
+            print('Usage: wg-honey-dynamic.py guard <interface>')
+            return 2
+        return guard(args[0])
+    if command == 'preflight':
+        if len(args) > 1:
+            print('Usage: wg-honey-dynamic.py preflight [interface]')
+            return 2
+        return preflight(args[0] if args else None)
+    if command == 'watchdog':
+        if args not in ([], ['--dry-run']):
+            print('Usage: wg-honey-dynamic.py watchdog [--dry-run]')
+            return 2
+        return watchdog(dry=bool(args))
+    print(f'Unknown command: {command}')
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())
