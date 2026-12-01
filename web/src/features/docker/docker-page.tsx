@@ -155,15 +155,15 @@ export default function DockerPage(_props: PageProps) {
             <TableBody>
               {filteredContainers.map((c) => <TableRow key={c.id}>
                 <TableCell className="min-w-48">
-                  <button className="max-w-64 text-left font-medium hover:underline" onClick={() => setDetailTarget(c)}>{c.name || short(c.id)}</button>
+                  <button type="button" className="max-w-64 text-left font-medium hover:underline" onClick={() => setDetailTarget(c)}>{c.name || short(c.id)}</button>
                   <p className="max-w-64 truncate text-xs text-muted-foreground" title={c.image}>{c.image}</p>
                   <p className="font-mono text-[10px] text-muted-foreground">{short(c.id)}</p>
                 </TableCell>
                 <TableCell><div className="grid gap-1"><Badge variant={stateTone(c.state)} className="w-fit">{c.state || t('unknown')}</Badge><span className="max-w-40 text-xs text-muted-foreground">{c.status}</span></div></TableCell>
-                <TableCell className="font-mono text-xs">{c.cpu || '—'}</TableCell>
-                <TableCell className="font-mono text-xs"><div>{c.memory || '—'}</div><div className="text-muted-foreground">{c.memoryPercent}</div></TableCell>
-                <TableCell className="font-mono text-xs">{c.netIO || '—'}</TableCell>
-                <TableCell className="max-w-48 truncate text-xs" title={c.ports}>{c.ports || '—'}</TableCell>
+                <TableCell className="font-mono text-xs">{c.cpu || '-'}</TableCell>
+                <TableCell className="font-mono text-xs"><div>{c.memory || '-'}</div><div className="text-muted-foreground">{c.memoryPercent}</div></TableCell>
+                <TableCell className="font-mono text-xs">{c.netIO || '-'}</TableCell>
+                <TableCell className="max-w-48 truncate text-xs" title={c.ports}>{c.ports || '-'}</TableCell>
                 <TableCell><div className="flex justify-end gap-1">
                   {c.state === 'running' ? <>
                     <Button size="icon-sm" variant="ghost" title={t('Stop')} disabled={!!busy} loading={busy === 'containers:'+c.id+':stop'} onClick={() => containerAction(c,'stop')}><Square /></Button>
@@ -229,7 +229,7 @@ export default function DockerPage(_props: PageProps) {
         <DialogContent className="max-w-3xl">
           <DialogHeader><DialogTitle>{t('Container details')} · {detailTarget?.name}</DialogTitle><DialogDescription>{t('Runtime state, network attachments and mounts. Environment variables are intentionally hidden because they may contain credentials.')}</DialogDescription></DialogHeader>
           {detailQ.isPending ? <p className="py-6 text-sm text-muted-foreground">{t('Loading details…')}</p> : detailQ.error ? <p className="text-sm text-destructive">{detailQ.error.message}</p> : detailQ.data && <div className="max-h-[60vh] space-y-4 overflow-auto text-sm">
-            <div className="grid gap-2 sm:grid-cols-2"><div><p className="text-muted-foreground">{t('Image')}</p><p className="break-all font-mono text-xs">{detailQ.data.image}</p></div><div><p className="text-muted-foreground">{t('Container ID')}</p><p className="break-all font-mono text-xs">{detailQ.data.id}</p></div><div><p className="text-muted-foreground">{t('Restart policy')}</p><p>{detailQ.data.restartPolicy}</p></div><div><p className="text-muted-foreground">{t('Network mode')}</p><p>{detailQ.data.networkMode}</p></div><div><p className="text-muted-foreground">{t('Started at')}</p><p>{detailQ.data.state.startedAt || '—'}</p></div><div><p className="text-muted-foreground">{t('Exit code')}</p><p>{detailQ.data.state.exitCode}</p></div></div>
+            <div className="grid gap-2 sm:grid-cols-2"><div><p className="text-muted-foreground">{t('Image')}</p><p className="break-all font-mono text-xs">{detailQ.data.image}</p></div><div><p className="text-muted-foreground">{t('Container ID')}</p><p className="break-all font-mono text-xs">{detailQ.data.id}</p></div><div><p className="text-muted-foreground">{t('Restart policy')}</p><p>{detailQ.data.restartPolicy}</p></div><div><p className="text-muted-foreground">{t('Network mode')}</p><p>{detailQ.data.networkMode}</p></div><div><p className="text-muted-foreground">{t('Started at')}</p><p>{detailQ.data.state.startedAt || '-'}</p></div><div><p className="text-muted-foreground">{t('Exit code')}</p><p>{detailQ.data.state.exitCode}</p></div></div>
             <div><h3 className="mb-2 font-semibold">{t('Networks')}</h3>{detailQ.data.networks.map(n => <div key={n.name} className="rounded border p-2"><p className="font-medium">{n.name}</p><p className="font-mono text-xs text-muted-foreground">{n.ip} · GW {n.gateway} · {n.mac}</p></div>)}</div>
             <div><h3 className="mb-2 font-semibold">{t('Mounts')}</h3>{detailQ.data.mounts.map((m,i) => <div key={i} className="rounded border p-2"><p className="font-medium">{m.type} {m.name}</p><p className="break-all font-mono text-xs">{m.source} → {m.destination}</p><p className="text-xs text-muted-foreground">{m.rw ? t('Read / write') : t('Read only')} · {m.mode}</p></div>)}</div>
             {detailQ.data.state.error && <p className="text-destructive">{detailQ.data.state.error}</p>}
