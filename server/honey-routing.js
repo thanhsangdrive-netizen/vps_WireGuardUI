@@ -500,22 +500,21 @@ function registerHoneyRoutingRoutes(router, deps) {
       const expectedAddress = '10.78.' + x + '.1/30';
       const expectedPort = 51820 + n;
       const normalized = await runDynamic(['fix-config', iface]);
-      const configPath = path.join(deps.config.wgDir || '/etc/wireguard', iface + '.conf');
-      let text;
-      try { text = fs.readFileSync(configPath, 'utf8'); }
-      catch (err) { throw new HttpError(409, 'Không đọc được config sau Preflight Fix: ' + err.message); }
-      const values = { postUp: [], postDown: [] };
-      let inInterface = false;
-      for (const line of text.split(/\r?\n/)) {
-        const section = /^\s*\[([^]]+)\]\s*$/.exec(line);
-        if (section) { inInterface = section[1].trim().toLowerCase() === 'interface'; continue; }
-        if (!inInterface) continue;
-        const m = /^\s*(Address|ListenPort|Table|MTU|PostUp|PostDown)\s*=\s*(.*?)\s*$/.exec(line);
-        if (!m) continue;
-        const key = m[1].toLowerCase();
-        if (key === 'postup' || key === 'postdown') values[key === 'postup' ? 'postUp' : 'postDown'].push(m[2]);
-        else values[key] = m[2];
+      let settings;
+      try {
+        const parsed = await runDynamic(['settings', iface]);
+        settings = JSON.parse(parsed.output);
+      } catch (err) {
+        throw new HttpError(409, 'Không đọc được settings từ parser Preflight: ' + err.message);
       }
+      const values = {
+        address: settings.address,
+        listenport: settings.listenPort,
+        table: settings.table,
+        mtu: settings.mtu,
+        postUp: Array.isArray(settings.postUp) ? settings.postUp : [],
+        postDown: Array.isArray(settings.postDown) ? settings.postDown : [],
+      };
       if (values.address !== expectedAddress || values.listenport !== String(expectedPort) || values.table !== 'off' || values.mtu !== '1420') {
         throw new HttpError(409, 'Config sau fix không đạt giá trị Honey mong đợi: Address=' + values.address + ', ListenPort=' + values.listenport + ', Table=' + values.table + ', MTU=' + values.mtu);
       }
