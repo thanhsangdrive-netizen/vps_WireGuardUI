@@ -751,8 +751,14 @@ def fix_and_start(iface):
     if started.returncode != 0:
         print(f'FIX CONFIG OK, BUT {unit} {action} failed: {(started.stderr or started.stdout).strip()}')
         return 1
+    active = run(['systemctl', 'is-active', '--quiet', unit], timeout=15)
+    if active.returncode != 0:
+        detail = run(['systemctl', 'status', unit, '--no-pager', '-l'], timeout=15)
+        print(f'ERROR: {unit} start command returned success but service is not active.')
+        print((detail.stdout or detail.stderr)[-3000:])
+        return 1
     if run(['wg', 'show', iface], timeout=15).returncode != 0:
-        print(f'{unit} returned success but {iface} is not visible in wg show')
+        print(f'ERROR: {unit} is active but {iface} is not visible in wg show')
         return 1
     current = parse_config(path)
     if info['peer_ip'] not in current['peer_allowed']:

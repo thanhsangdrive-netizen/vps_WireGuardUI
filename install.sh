@@ -478,8 +478,24 @@ if [[ -f "$DYNAMIC_SRC" ]]; then
   if command -v python3 >/dev/null 2>&1; then
     python3 -m py_compile "$DYNAMIC_DST" || die "Managed Honey watchdog Python source failed syntax validation."
     ok "Managed Honey dynamic watchdog installed (existing wrapper path preserved)"
+
+    # Install the same Preflight implementation used by the UI and Fix action.
+    # This replaces the old independently-maintained checker that drifted and
+    # rejected configs after the UI repaired them.
+    PREFLIGHT_SRC="$INSTALL_DIR/app/server/scripts/wg-honey-preflight.sh"
+    PREFLIGHT_DST="/usr/local/sbin/wg-honey-preflight"
+    if [[ -f "$PREFLIGHT_SRC" ]]; then
+      if [[ -f "$PREFLIGHT_DST" ]] && ! grep -q "wgui-managed-honey-preflight-v1" "$PREFLIGHT_DST"; then
+        cp -a "$PREFLIGHT_DST" "$PREFLIGHT_DST.bak-$(date +%Y%m%d-%H%M%S)"
+      fi
+      install -o root -g root -m 750 "$PREFLIGHT_SRC" "$PREFLIGHT_DST"
+      systemctl daemon-reload
+      ok "wg-quick Honey preflight synced with managed Preflight source"
+    else
+      warn "Managed Honey preflight source is missing from this app build."
+    fi
   else
-    warn "python3 is missing; Honey dynamic watchdog is copied but cannot run."
+    warn "python3 is missing; Honey dynamic watchdog and preflight cannot run."
   fi
 fi
 
