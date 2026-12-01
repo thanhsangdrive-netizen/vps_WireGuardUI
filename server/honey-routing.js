@@ -388,10 +388,10 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
               run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => ''),
               run('ip', ['-4', 'rule', 'show']).catch(() => ''),
             ]);
-            const routeLines = routes.split('\\n').filter(Boolean);
+            const routeLines = routes.split('\n').filter(Boolean);
             const hasDefault = routeLines.some((line) => line.trim() === 'default dev ' + p.interfaceName);
             const hasConnected = routeLines.some((line) => line.trim() === p.subnet + ' dev ' + p.bridgeName);
-            const hasPolicy = rules.split('\\n').some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
+            const hasPolicy = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
             if (hasDefault && hasConnected && hasPolicy) {
               await docker(['network', 'inspect', p.networkName]);
               continue;
