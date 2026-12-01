@@ -230,22 +230,30 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
   }
 
   async function systemInterfaces() {
-    const up = await run('wg', ['show', 'interfaces']).catch(() => '');
-    const names = new Set(up.split(/\\s+/).filter(Boolean));
+    const upText = await run('wg', ['show', 'interfaces']).catch(() => '');
+    const upNames = new Set(upText.split(/\\s+/).filter(Boolean));
     let files = [];
     try { files = await fsp.readdir(config.wgDir || '/etc/wireguard'); } catch {}
-    for (const fileName of files) if (fileName.endsWith('.conf')) names.add(fileName.slice(0, -5));
-    return Array.from(names).filter((name) => /^[a-zA-Z0-9_.-]{1,15}$/.test(name)).sort().map((name) => {
+    for (const fileName of files) if (fileName.endsWith('.conf')) upNames.add(fileName.slice(0, -5));
+    return Promise.all(Array.from(upNames).filter((name) => /^[a-zA-Z0-9_.-]{1,15}$/.test(name)).sort().map(async (name) => {
       const related = profiles.filter((p) => p.interfaceName === name);
       const configPath = path.join(config.wgDir || '/etc/wireguard', name + '.conf');
       const configured = fs.existsSync(configPath);
       let peerCount = null;
-      if (up.split(/\\s+/).includes(name)) {
-        try { peerCount = run('wg', ['show', name, 'peers']).then(x => x ? x.split(/\\r?\\n/).filter(Boolean).length : 0); }
-        catch { peerCount = null; }
+      if (upNames.has(name) && fs.existsSync('/sys/class/net/' + name)) {
+        try {
+          const peers = await run('wg', ['show', name, 'peers']);
+          peerCount = peers ? peers.split(/\\r?\\n/).filter(Boolean).length : 0;
+        } catch {}
       }
-      return { name, up: fs.existsSync('/sys/class/net/' + name), configured, managed: vpn.ifaces().some((x) => x.iface === name), deletable: isDeletableHoneyInterface(name), profileCount: related.length, profiles: related.map((p) => ({ id: p.id, name: p.name, networkName: p.networkName })) , peerCount };
-    }).map(async (x) => Object.assign({}, x, { peerCount: x.peerCount && typeof x.peerCount.then === 'function' ? await x.peerCount : x.peerCount }));
+      return {
+        name, up: fs.existsSync('/sys/class/net/' + name), configured,
+        managed: vpn.ifaces().some((x) => x.iface === name),
+        deletable: isDeletableHoneyInterface(name), profileCount: related.length,
+        profiles: related.map((p) => ({ id: p.id, name: p.name, networkName: p.networkName })),
+        peerCount,
+      };
+    }));
   }
 
   async function deleteHoneyInterface(name, { removeProfiles = false, removeContainers = false } = {}) {
