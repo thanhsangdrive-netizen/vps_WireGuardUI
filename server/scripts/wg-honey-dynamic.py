@@ -288,7 +288,7 @@ def normalize_new(path, force=False):
             if not command.startswith(known_prefixes):
                 raise RuntimeError(f'{path.name}: hook tùy chỉnh chưa được tự động thay thế: {key} = {command[:160]}')
 
-    fixed_addresses = [info['address'] if x == info['cidr'] else x for x in current_addresses]
+    fixed_addresses = list(dict.fromkeys(info['address'] if x == info['cidr'] else x for x in current_addresses))
     if info['address'] not in fixed_addresses:
         fixed_addresses.insert(0, info['address'])
 
@@ -377,8 +377,8 @@ def guard(iface):
         print(f'GUARD: giữ nguyên cấu hình legacy {iface}; Preflight sẽ kiểm tra, không tự viết lại R1/R2/R5.')
         return 0
     data = parse_config(path)
-    if info['peer_ip'] not in data['peer_allowed'] or '0.0.0.0/0' not in data['peer_allowed']:
-        print(f'WAIT: {iface} chưa có peer router với AllowedIPs cần thiết; chưa chuẩn hóa/đụng route.')
+    if info['peer_ip'] not in data['peer_allowed']:
+        print(f'WAIT: {iface} chưa có peer Router với AllowedIPs {info["peer_ip"]}; không tự tạo peer/key.')
         return 0
     normalize_new(path)
     return 0
