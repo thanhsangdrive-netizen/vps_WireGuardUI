@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { PageProps } from '@/app/routes';
-import { ArrowRightLeft, CheckCircle2, Container, Network, Play, RefreshCw, ShieldCheck } from 'lucide-react';
+import { ArrowRightLeft, CheckCircle2, Container, Network, Play, RefreshCw, ShieldCheck, Server, Trash2 } from 'lucide-react';
 import { t } from '@/i18n';
 import { useApiQuery, refreshAll } from '@/lib/query';
 import { post } from '@/lib/api';
@@ -17,10 +17,12 @@ type Profile = {
   configured: boolean; setupAt?: number | null; lastError?: string | null;
 };
 type Container = { ID?: string; Names?: string; Image?: string; Status?: string };
+type HoneyInterface = { name: string; up: boolean; configured: boolean; managed: boolean; deletable: boolean; profileCount: number; profiles: { id: string; name: string; networkName: string }[]; peerCount: number | null };
 
 export default function HoneyRoutingPage({ query }: PageProps) {
   const data = useApiQuery<{ profiles: Profile[]; host: { linux: boolean; mock: boolean; dockerSocket: boolean } }>('/api/honey-routing');
   const ifaces = useApiQuery<Iface[]>('/api/interfaces');
+  const inventory = useApiQuery<{ interfaces: HoneyInterface[] }>('/api/honey-routing/inventory');
   const watchdog = useApiQuery<{ interfaces: { name: string }[] }>('/api/watchdog/status');
   const availableIfaces: Iface[] = Array.from(new Map([
     ...(ifaces.data || []),
@@ -46,6 +48,31 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   const profiles = data.data?.profiles || [];
   const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
   const containers = useApiQuery<Container[]>(active ? '/api/honey-routing/profiles/' + active.id + '/containers' : null, { enabled: !!active?.configured, refetchInterval: 10000 });
+
+  const deleteProfile = async (p: Profile) => {
+    const message = `Delete routing profile "${p.name}"? This removes its policy-routing rules, firewall rules and Docker network. Any Docker containers attached to this profile will also be force-removed.`;
+    if (!window.confirm(message)) return;
+    setBusy('delete-profile-' + p.id);
+    try {
+      await post('/api/honey-routing/profiles/' + p.id + '/delete', { removeContainers: true });
+      if (selected === p.id) setSelected('');
+      await refreshAll();
+      notify.success(t('Routing profile and associated routing rules removed'));
+    } catch (err) { notify.error(err); }
+    finally { setBusy(null); }
+  };
+  const deleteHoneyServer = async (server: HoneyInterface) => {
+    const profileNames = server.profiles.map((p) => p.name).join(', ') || 'none';
+    const message = `Delete old WireGuard server ${server.name}?\n\nAttached routing profiles: ${profileNames}\n\nThis will stop and disable wg-quick, remove its config and attached profile firewall/routing/Docker resources. Docker containers on those profiles will be force-removed. A private config backup will be kept on the VPS.`;
+    if (!window.confirm(message)) return;
+    setBusy('delete-interface-' + server.name);
+    try {
+      await post('/api/honey-routing/interfaces/' + encodeURIComponent(server.name) + '/delete', { removeProfiles: true, removeContainers: true });
+      await refreshAll();
+      notify.success(t('WireGuard Honey server and attached routing profiles removed'));
+    } catch (err) { notify.error(err); }
+    finally { setBusy(null); }
+  };
 
   const createProfile = async (e: FormEvent) => {
     e.preventDefault();
@@ -98,6 +125,40 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   return (
     <Page>
       <PageHeader title={t('Docker Routing')} description={t('Create a routing profile for each WireGuard router, apply firewall rules, then attach Docker containers to its network.')} />
+      <Card className="gap-4 p-5 shadow-card">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="grid size-9 place-items-center rounded-lg border bg-muted/50"><Server className="size-4" /></span>
+            <div><h2 className="font-semibold">{t('Existing WireGuard servers')}</h2><p className="text-sm text-muted-foreground">{t('Browse system WireGuard interfaces. Old wg-honey-rN servers can be removed here; managed interfaces such as wg0 are protected.')}</p></div>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => inventory.refetch()}><RefreshCw className="size-3.5" />{t('Refresh')}</Button>
+        </div>
+        {inventory.error ? <ErrorState error={inventory.error} onRetry={() => inventory.refetch()} /> : !inventory.data?.interfaces.length ? (
+          <p className="text-sm text-muted-foreground">{t('No system WireGuard interfaces found.')}</p>
+        ) : (
+          <div className="grid gap-2">
+            {inventory.data.interfaces.map((server) => (
+              <div key={server.name} className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 font-medium">
+                    <span className="font-mono">{server.name}</span>
+                    <span className={server.up ? 'text-xs text-success' : 'text-xs text-muted-foreground'}>{server.up ? t('Up') : t('Down')}</span>
+                    {server.managed && <span className="rounded border px-2 py-0.5 text-xs">{t('Managed by UI')}</span>}
+                    {server.deletable && <span className="rounded border border-warning/40 bg-warning/5 px-2 py-0.5 text-xs">{t('Honey tunnel')}</span>}
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    {server.configured ? t('Config file found') : t('No config file')} · {server.peerCount === null ? t('Peer count unavailable') : t('{count} peers', { count: server.peerCount })} · {t('{count} routing profiles', { count: server.profileCount })}
+                  </div>
+                  {server.profiles.length > 0 && <div className="mt-1 text-xs text-muted-foreground">{server.profiles.map((p) => p.name + ' (' + p.networkName + ')').join(' · ')}</div>}
+                </div>
+                <Button size="sm" variant="destructive" disabled={!server.deletable || server.managed || !server.configured} loading={busy === 'delete-interface-' + server.name} onClick={() => deleteHoneyServer(server)}>
+                  <Trash2 className="size-3.5" />{t('Delete old server')}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
       {data.data && (!data.data.host.linux || data.data.host.mock || !data.data.host.dockerSocket) && (
         <Card className="border-warning/40 bg-warning/5 p-4 text-sm">
           <div className="font-semibold">{t('Host integration requirements')}</div>
@@ -142,7 +203,10 @@ export default function HoneyRoutingPage({ query }: PageProps) {
                   <div className="mt-1 text-xs text-muted-foreground">{p.interfaceName} · {p.subnet} · table {p.table} · {p.networkName}</div>
                   {p.lastError && <p className="mt-1 text-xs text-destructive">{p.lastError}</p>}
                 </div>
-                <Button variant={p.configured ? 'outline' : 'default'} loading={busy === p.id} onClick={() => setup(p)}><Play className="size-4" />{p.configured ? t('Re-apply setup') : t('Setup Firewall/Routing')}</Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant={p.configured ? 'outline' : 'default'} loading={busy === p.id} onClick={() => setup(p)}><Play className="size-4" />{p.configured ? t('Re-apply setup') : t('Setup Firewall/Routing')}</Button>
+                  <Button size="sm" variant="destructive" loading={busy === 'delete-profile-' + p.id} onClick={() => deleteProfile(p)}><Trash2 className="size-3.5" />{t('Delete profile')}</Button>
+                </div>
               </div>
             ))}
           </div>
