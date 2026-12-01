@@ -489,6 +489,11 @@ function registerHoneyRoutingRoutes(router, deps) {
       if (iface && !/^wg-honey-r[1-9][0-9]{0,2}$/.test(iface)) throw new HttpError(400, 'Invalid Honey WireGuard interface');
       return runDynamic(['preflight'].concat(iface ? [iface] : []));
     }
+    if (action === 'fix') {
+      const iface = String(ctx.body.interfaceName || '').trim();
+      if (!/^wg-honey-r[1-9][0-9]{0,2}$/.test(iface)) throw new HttpError(400, 'A specific wg-honey-rN interface is required');
+      return runDynamic(['fix', iface]);
+    }
     if (action === 'dry-run') return runDynamic(['watchdog', '--dry-run']);
     if (action === 'watchdog') return runDynamic(['watchdog']);
     throw new HttpError(404, 'Unknown Honey dynamic action');
