@@ -47,4 +47,13 @@ export default {
   'No containers created from this profile yet.': 'Chưa có container nào được tạo từ profile này.',
   'Command must be a valid JSON array': 'Lệnh phải là mảng JSON hợp lệ',
   'Command must be a JSON array of strings': 'Lệnh phải là mảng JSON gồm các chuỗi',
+  'Remove firewall and policy-routing profile for {network}? This does not remove the WireGuard server interface. Docker network must be empty.': 'Xóa profile firewall và policy routing của {network}? Thao tác không xóa interface WireGuard. Docker network phải không còn container.',
+  'Live routing profile removed': 'Đã xóa profile routing đang hoạt động',
+  'Existing live routing profiles': 'Các profile routing đang hoạt động trên máy chủ',
+  'Scanned from Linux policy rules, routing tables and Docker networks. These profiles may have been created outside this UI.': 'Quét từ policy rule, routing table và Docker network của Linux. Các profile này có thể được tạo bên ngoài giao diện web.',
+  'Scan': 'Quét',
+  'No matching live Honeygain routing profiles found.': 'Không tìm thấy profile routing Honeygain đang hoạt động phù hợp.',
+  'Removes this profile’s policy rule, routes, matching firewall rules and empty Docker network. WireGuard interface remains.': 'Xóa policy rule, route, firewall rule tương ứng và Docker network đang trống. Interface WireGuard vẫn được giữ lại.',
+  'Delete routing profile': 'Xóa profile điều hướng',
+  'Live': 'Đang hoạt động',
 };
