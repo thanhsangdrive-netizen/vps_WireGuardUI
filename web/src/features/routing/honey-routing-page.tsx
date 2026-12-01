@@ -202,7 +202,7 @@ export default function HoneyRoutingPage({ query }: PageProps) {
       <Card className="gap-4 p-5 shadow-card">
         <div>
           <h2 className="font-semibold">{t('Honey dynamic watchdog')}</h2>
-          <p className="text-sm text-muted-foreground">{t('Run a read-only preflight, audit-only dry run, or repair the configured Honey tunnels and routing. Watchdog may start or restart Honey interfaces; it does not touch wg0.')}</p>
+          <p className="text-sm text-muted-foreground">{t('Run Preflight, repair and start one Honey interface, audit routing, or repair configured Honey tunnels. The repair action backs up and fixes only the selected wg-honey-rN; it never touches wg0.')}</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <label className="grid gap-1 text-xs">
