@@ -746,6 +746,13 @@ def watchdog(dry=False):
                     print(f'DRY-RUN: chỉ audit {iface}; không sửa config/route/service.')
                 else:
                     guard(iface)
+                # A newly created interface may not have its R1 peer provisioned yet.
+                # Never start/restart it or install routes until the peer carries the
+                # expected tunnel address and default-route AllowedIPs.
+                current = parse_config(path)
+                if info['peer_ip'] not in current['peer_allowed'] or '0.0.0.0/0' not in current['peer_allowed']:
+                    print(f'WAIT: {iface} is not provisioned with its peer AllowedIPs; leaving service and routes untouched.')
+                    continue
                 errors = preflight_one(path)
                 if errors:
                     print(f'BLOCKED: {iface} không đạt Preflight; bỏ qua riêng router này.')
