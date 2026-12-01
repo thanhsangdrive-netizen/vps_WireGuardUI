@@ -5,6 +5,7 @@ export default {
   'Docker containers': 'Các container Docker',
   'Docker Engine {version} · {count} containers': 'Docker Engine {version} · {count} container',
   'Loading Docker inventory…': 'Đang tải danh sách Docker…',
+  'Loading Docker containers…': 'Đang tải container Docker…',
   'Refresh': 'Làm mới',
   'Before removing containers': 'Trước khi xóa container',
   'Remove Docker container "{name}"? The container will be force-removed. Its named volumes and bind-mounted host files are not deleted, but data stored only in the container writable layer will be lost.': 'Xóa container Docker "{name}"? Container sẽ bị xóa cưỡng bức. Volume và thư mục bind mount trên host không bị xóa, nhưng dữ liệu chỉ nằm trong lớp ghi của container sẽ mất.',
