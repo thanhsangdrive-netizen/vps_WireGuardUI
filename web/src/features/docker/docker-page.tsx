@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { PageProps } from '@/app/routes';
 import {
-  Activity, AlertTriangle, Container, Cpu, Plus, Database, FileText, HardDrive, Image as ImageIcon,
+  Activity, AlertTriangle, Container, Cpu, Plus, Boxes, Database, FileText, HardDrive, Image as ImageIcon,
   Network, Play, RefreshCw, RotateCw, Search, Server, Square, Trash2, 
 } from 'lucide-react';
 import { t } from '@/i18n';
@@ -40,7 +40,8 @@ type Detail = {
   mounts: { type: string; name: string; source: string; destination: string; mode: string; rw: boolean }[];
   labels: Record<string, string>; command: string[]; entrypoint: string[]; workingDir: string; user: string;
 };
-type TabKey = 'containers' | 'images' | 'networks' | 'volumes';
+type TabKey = 'containers' | 'images' | 'networks' | 'volumes' | 'projects';
+type ComposeProject = { name: string; status: string; configFiles: string };
 
 const short = (v: string, n = 12) => v ? v.slice(0, n) : '-';
 const stateTone = (state: string) => state === 'running' ? 'default' : state === 'exited' ? 'secondary' : 'outline';
@@ -65,6 +66,7 @@ export default function DockerPage(_props: PageProps) {
   const imagesQ = useApiQuery<{ images: ImageRow[] }>('/api/docker/images', { enabled: tab === 'images', refetchInterval: 30000 });
   const networksQ = useApiQuery<{ networks: NetworkRow[] }>('/api/docker/networks', { enabled: tab === 'networks', refetchInterval: 30000 });
   const volumesQ = useApiQuery<{ volumes: VolumeRow[] }>('/api/docker/volumes', { enabled: tab === 'volumes', refetchInterval: 30000 });
+  const composeQ = useApiQuery<{ available: boolean; projects: ComposeProject[]; error?: string }>('/api/docker/compose', { enabled: tab === 'projects', refetchInterval: 30000 });
   const logsQ = useApiQuery<{ logs: string; tail: number }>(logTarget ? `/api/docker/containers/${encodeURIComponent(logTarget.id)}/logs?tail=500` : null, { enabled: !!logTarget, refetchInterval: 5000 });
   const detailQ = useApiQuery<Detail>(detailTarget ? `/api/docker/containers/${encodeURIComponent(detailTarget.id)}/inspect` : null, { enabled: !!detailTarget });
 
@@ -73,9 +75,10 @@ export default function DockerPage(_props: PageProps) {
   const filteredImages = useMemo(() => (imagesQ.data?.images || []).filter((i) => [i.repository, i.tag, i.id].some((v) => String(v || '').toLowerCase().includes(search.toLowerCase()))), [imagesQ.data, search]);
   const filteredNetworks = useMemo(() => (networksQ.data?.networks || []).filter((n) => [n.name, n.driver, n.id].some((v) => String(v || '').toLowerCase().includes(search.toLowerCase()))), [networksQ.data, search]);
   const filteredVolumes = useMemo(() => (volumesQ.data?.volumes || []).filter((v) => [v.name, v.driver, v.mountpoint].some((s) => String(s || '').toLowerCase().includes(search.toLowerCase()))), [volumesQ.data, search]);
+  const filteredProjects = useMemo(() => (composeQ.data?.projects || []).filter((p) => [p.name, p.status, p.configFiles].some((s) => String(s || '').toLowerCase().includes(search.toLowerCase()))), [composeQ.data, search]);
 
   const refresh = async () => {
-    await Promise.all([overview.refetch(), containersQ.refetch(), imagesQ.refetch(), networksQ.refetch(), volumesQ.refetch()]);
+    await Promise.all([overview.refetch(), containersQ.refetch(), imagesQ.refetch(), networksQ.refetch(), volumesQ.refetch(), composeQ.refetch()]);
   };
   const mutate = async (kind: 'containers' | 'images' | 'networks' | 'volumes', id: string, action: string, label: string, warning?: string) => {
     if (warning && !window.confirm(warning)) return;
@@ -110,6 +113,21 @@ export default function DockerPage(_props: PageProps) {
       await refreshAll();
     } catch (err) { notify.error(err); }
     finally { setCreating(false); }
+  };
+  const composeAction = async (p: ComposeProject, action: 'up' | 'stop' | 'restart' | 'down') => {
+    const warning = action === 'down'
+      ? t('Bring down Compose project "{name}"? Its containers and project network will be removed, but named volumes are retained.', { name: p.name })
+      : action === 'stop' ? t('Stop all services in Compose project "{name}"?', { name: p.name })
+      : action === 'restart' ? t('Restart all services in Compose project "{name}"?', { name: p.name }) : undefined;
+    if (warning && !window.confirm(warning)) return;
+    const key = 'compose:' + p.name + ':' + action;
+    setBusy(key);
+    try {
+      await post('/api/docker/compose/' + encodeURIComponent(p.name) + '/action', { action });
+      notify.success(t('Compose project {name}: {action}', { name: p.name, action }));
+      await refresh(); await refreshAll();
+    } catch (err) { notify.error(err); }
+    finally { setBusy(null); }
   };
   const pullImage = async () => {
     const ref = imageRef.trim();
@@ -173,6 +191,7 @@ export default function DockerPage(_props: PageProps) {
             <TabsTrigger value="images" className="gap-1.5"><ImageIcon className="size-4" />{t('Images')}</TabsTrigger>
             <TabsTrigger value="networks" className="gap-1.5"><Network className="size-4" />{t('Networks')}</TabsTrigger>
             <TabsTrigger value="volumes" className="gap-1.5"><Database className="size-4" />{t('Volumes')}</TabsTrigger>
+            <TabsTrigger value="projects" className="gap-1.5"><Boxes className="size-4" />{t('Compose')}</TabsTrigger>
           </TabsList>
         </Tabs>
         <div className="relative w-full sm:max-w-xs">
@@ -257,6 +276,25 @@ export default function DockerPage(_props: PageProps) {
         </Card>
       )}
 
+      {tab === 'projects' && (
+        <Card className="gap-0 overflow-hidden shadow-card">
+          <div className="border-b px-4 py-3"><h2 className="font-semibold">{t('Docker Compose projects')}</h2><p className="text-xs text-muted-foreground">{t('Operate existing Compose projects discovered from Docker. Down removes project containers and networks, but does not delete volumes.')}</p></div>
+          {composeQ.error ? <ErrorState error={composeQ.error} onRetry={() => composeQ.refetch()} /> : composeQ.data && !composeQ.data.available ? <div className="p-4 text-sm text-muted-foreground">{composeQ.data.error || t('Docker Compose plugin is not available on this host.')}</div> : <div className="grid gap-3 p-3">
+            {filteredProjects.map((p) => {
+              const running = /running/i.test(p.status);
+              return <div key={p.name} className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center">
+                <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{p.name}</h3><Badge variant={running ? 'default' : 'secondary'}>{p.status || t('unknown')}</Badge></div><p className="mt-1 break-all text-xs text-muted-foreground">{p.configFiles || t('Compose file path unavailable')}</p></div>
+                <div className="flex flex-wrap gap-2">
+                  {!running && <Button size="sm" variant="outline" disabled={!!busy} loading={busy === 'compose:'+p.name+':up'} onClick={() => composeAction(p,'up')}><Play />{t('Up')}</Button>}
+                  {running && <><Button size="sm" variant="outline" disabled={!!busy} loading={busy === 'compose:'+p.name+':stop'} onClick={() => composeAction(p,'stop')}><Square />{t('Stop')}</Button><Button size="sm" variant="outline" disabled={!!busy} loading={busy === 'compose:'+p.name+':restart'} onClick={() => composeAction(p,'restart')}><RotateCw />{t('Restart')}</Button></>}
+                  <Button size="sm" variant="destructive" disabled={!!busy || !p.configFiles} loading={busy === 'compose:'+p.name+':down'} onClick={() => composeAction(p,'down')}><Trash2 />{t('Down')}</Button>
+                </div>
+              </div>;
+            })}
+            {!filteredProjects.length && <p className="py-8 text-center text-sm text-muted-foreground">{t('No Compose projects found')}</p>}
+          </div>}
+        </Card>
+      )}
       <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm">
         <AlertTriangle className="mt-0.5 size-4 shrink-0" />
         <div><p className="font-medium">{t('Docker safety')}</p><p className="mt-1 text-muted-foreground">{t('This manager does not delete volumes automatically when removing containers. Volume deletion is a separate, irreversible action. Docker networks used by active containers cannot be removed.')}</p></div>
