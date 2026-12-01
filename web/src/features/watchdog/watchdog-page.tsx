@@ -125,7 +125,7 @@ export default function WatchdogPage(_props: PageProps) {
         <SectionTitle title="Watchdog setup" description="Install the monitor timer and Telegram bot on this VPS. On a new VPS, enter Telegram credentials once; the installer saves them securely and enables the services." />
         <Card><CardContent className="space-y-3 pt-5">
           {!data.installation?.installerPresent ? <div className="text-sm text-muted-foreground">Watchdog installer is not packaged with this app version. Update WireGuard UI first.</div> : <>
-            {!data.installation.configured && <>
+            {!data.installation?.configured && <>
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="grid gap-1.5 text-sm"><span>Telegram bot token</span><input type="password" autoComplete="off" value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} placeholder="123456:bot-token" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
                 <label className="grid gap-1.5 text-sm"><span>Telegram chat ID</span><input type="text" inputMode="numeric" autoComplete="off" value={telegramChatId} onChange={(e) => setTelegramChatId(e.target.value)} placeholder="Your chat ID" className="h-9 rounded-md border bg-background px-3 font-mono text-xs" /></label>
