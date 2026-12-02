@@ -49,6 +49,8 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [dynamicBusy, setDynamicBusy] = useState<string | null>(null);
   const [dynamicOutput, setDynamicOutput] = useState('');
+  const [routingActionBusy, setRoutingActionBusy] = useState<string | null>(null);
+  const [routingActionOutput, setRoutingActionOutput] = useState<{ profileId: string; output: string } | null>(null);
   const [dynamicInterface, setDynamicInterface] = useState('wg-honey-r1');
   const [routerNumber, setRouterNumber] = useState('1');
   const [peerServer, setPeerServer] = useState('');
@@ -60,11 +62,11 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
   const containers = useApiQuery<Container[]>(active ? '/api/honey-routing/profiles/' + active.id + '/containers' : null, { enabled: !!active?.configured, refetchInterval: 10000 });
 
-  const runDynamicAction = async (action: 'preflight' | 'dry-run' | 'watchdog' | 'fix' | 'fix-allowed-ips') => {
+  const runDynamicAction = async (action: 'preflight' | 'dry-run' | 'watchdog' | 'fix') => {
     setDynamicBusy(action);
     setDynamicOutput('');
     try {
-      const result = await post<{ output: string }>('/api/honey-routing/dynamic/' + action, action === 'fix' || action === 'fix-allowed-ips' ? { interfaceName: dynamicInterface } : {});
+      const result = await post<{ output: string }>('/api/honey-routing/dynamic/' + action, action === 'fix' ? { interfaceName: dynamicInterface } : {});
       setDynamicOutput(result.output || 'Completed with no output.');
       notify.success(t('Honey watchdog command completed'));
     } catch (err) {
@@ -109,6 +111,33 @@ export default function HoneyRoutingPage({ query }: PageProps) {
       notify.success(t('Honey router peer created'));
     } catch (err) { notify.error(err); }
     finally { setBusy(null); }
+  };
+
+  const fixProfileAllowedIps = async (p: Profile) => {
+    setRoutingActionBusy(p.id + ':allowed-ips');
+    setRoutingActionOutput(null);
+    try {
+      const result = await post<{ output: string }>('/api/honey-routing/dynamic/fix-allowed-ips', { interfaceName: p.interfaceName });
+      setRoutingActionOutput({ profileId: p.id, output: result.output || t('Completed with no output.') });
+      await refreshAll();
+      notify.success(t('Honey router peer AllowedIPs fixed'));
+    } catch (err) {
+      setRoutingActionOutput({ profileId: p.id, output: err instanceof Error ? err.message : String(err) });
+      notify.error(err);
+    } finally { setRoutingActionBusy(null); }
+  };
+
+  const checkProfileIp = async (p: Profile) => {
+    setRoutingActionBusy(p.id + ':check-ip');
+    setRoutingActionOutput(null);
+    try {
+      const result = await post<{ output: string }>('/api/honey-routing/profiles/' + encodeURIComponent(p.id) + '/check-ip');
+      setRoutingActionOutput({ profileId: p.id, output: result.output || t('Completed with no output.') });
+      notify.success(t('Public IP check completed'));
+    } catch (err) {
+      setRoutingActionOutput({ profileId: p.id, output: err instanceof Error ? err.message : String(err) });
+      notify.error(err);
+    } finally { setRoutingActionBusy(null); }
   };
 
   const deleteHostProfile = async (p: HostProfile) => {
@@ -213,7 +242,6 @@ export default function HoneyRoutingPage({ query }: PageProps) {
           </label>
           <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'preflight'} onClick={() => runDynamicAction('preflight')}>{t('Preflight')}</Button>
           <Button size="sm" disabled={!!dynamicBusy || !dynamicInterface} loading={dynamicBusy === 'fix'} onClick={() => runDynamicAction('fix')}>{t('Fix config & start')}</Button>
-          <Button size="sm" variant="outline" disabled={!!dynamicBusy || !dynamicInterface} loading={dynamicBusy === 'fix-allowed-ips'} onClick={() => runDynamicAction('fix-allowed-ips')}>{t('Fix router peer AllowedIPs')}</Button>
           <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'dry-run'} onClick={() => runDynamicAction('dry-run')}>{t('Dry run')}</Button>
           <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'watchdog'} onClick={() => runDynamicAction('watchdog')}>{t('Run watchdog')}</Button>
         </div>
@@ -354,8 +382,12 @@ export default function HoneyRoutingPage({ query }: PageProps) {
                   {p.lastError && <p className="mt-1 text-xs text-destructive">{p.lastError}</p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant={p.configured ? 'outline' : 'default'} loading={busy === p.id} onClick={() => setup(p)}><Play className="size-4" />{p.configured ? t('Re-apply setup') : t('Setup Firewall/Routing')}</Button>
-                  <Button size="sm" variant="destructive" loading={busy === 'delete-profile-' + p.id} onClick={() => deleteProfile(p)}><Trash2 className="size-3.5" />{t('Delete profile')}</Button>
+                  <Button variant={p.configured ? 'outline' : 'default'} disabled={!!busy || !!routingActionBusy} loading={busy === p.id} onClick={() => setup(p)}><Play className="size-4" />{p.configured ? t('Re-apply setup') : t('Setup Firewall/Routing')}</Button>
+                  {/^wg-honey-r[1-9][0-9]{0,2}$/.test(p.interfaceName) && <Button size="sm" variant="outline" disabled={!!busy || !!routingActionBusy} loading={routingActionBusy === p.id + ':allowed-ips'} onClick={() => fixProfileAllowedIps(p)}><ShieldCheck className="size-3.5" />{t('Fix router peer AllowedIPs')}</Button>}
+                  <Button size="sm" variant="outline" disabled={!p.configured || !!busy || !!routingActionBusy} loading={routingActionBusy === p.id + ':check-ip'} onClick={() => checkProfileIp(p)}><Network className="size-3.5" />{t('Check public IP')}</Button>
+                  <Button size="sm" variant="destructive" disabled={!!busy || !!routingActionBusy} loading={busy === 'delete-profile-' + p.id} onClick={() => deleteProfile(p)}><Trash2 className="size-3.5" />{t('Delete profile')}</Button>
+                </div>
+                {routingActionOutput?.profileId === p.id && <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 text-xs">{routingActionOutput.output}</pre>}
                 </div>
               </div>
             ))}
