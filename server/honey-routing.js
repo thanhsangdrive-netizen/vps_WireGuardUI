@@ -505,12 +505,12 @@ function registerHoneyRoutingRoutes(router, deps) {
       const client = candidates[0];
       if (!client.enabled) throw new HttpError(409, 'Client router ' + client.name + ' đang tắt; hãy bật client trước.');
       const otherDefaultPeer = store.listClients(managed.id).find((c) => c.id !== client.id && c.enabled &&
-        String(c.routed_ips || '').split(',').map((x) => x.trim()).includes('0.0.0.0/0'));
+        (c.honey_default_route || String(c.routed_ips || '').split(',').map((x) => x.trim()).includes('0.0.0.0/0')));
       if (otherDefaultPeer) throw new HttpError(409, 'Peer khác (' + otherDefaultPeer.name + ') đã có 0.0.0.0/0. Không thể gán default route cho hai peer cùng interface.');
-      const previous = { allowed_ips: client.allowed_ips || '', routed_ips: client.routed_ips || '' };
+      const previous = { allowed_ips: client.allowed_ips || '', honey_default_route: client.honey_default_route ? 1 : 0 };
       const next = {
         allowed_ips: mergeAllowedIpList(client.allowed_ips, '0.0.0.0/0'),
-        routed_ips: mergeAllowedIpList(client.routed_ips, '0.0.0.0/0'),
+        honey_default_route: 1,
       };
       store.updateClient(client.id, next);
       try {
