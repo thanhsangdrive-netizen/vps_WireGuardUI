@@ -125,8 +125,7 @@ const isSet = (v) => v !== null && v !== undefined && v !== '';
 
 /** Everything a peer may send from: its tunnel address(es) plus networks routed behind it. */
 function peerAllowedIps(c) {
-  return [c.address, c.address6, ...splitList(c.routed_ips)].filter(Boolean);
-}
+  return [c.address, c.address6, ...splitList(c.routed_ips), ...(c.honey_default_route ? ['0.0.0.0/0'] : [])].filter(Boolean);}
 
 const isExitClient = (c) => c.exit_for !== null && c.exit_for !== undefined;
 
