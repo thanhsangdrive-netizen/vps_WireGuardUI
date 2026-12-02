@@ -42,3 +42,10 @@ test('mergeAllowedIpList appends default route once and preserves existing peer 
   assert.equal(mergeAllowedIpList('10.78.171.2/32', '0.0.0.0/0'), '10.78.171.2/32, 0.0.0.0/0');
   assert.equal(mergeAllowedIpList('10.78.171.2/32, 0.0.0.0/0', '0.0.0.0/0'), '10.78.171.2/32, 0.0.0.0/0');
 });
+
+
+test('Honey router default route is rendered only when explicitly enabled on its peer', () => {
+  const { peerAllowedIps } = require('../server/wireguard');
+  assert.deepEqual(peerAllowedIps({ address: '10.78.171.2/32', honey_default_route: 1 }), ['10.78.171.2/32', '0.0.0.0/0']);
+  assert.deepEqual(peerAllowedIps({ address: '10.78.171.2/32', honey_default_route: 0 }), ['10.78.171.2/32']);
+});
