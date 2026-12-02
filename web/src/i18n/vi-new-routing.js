@@ -77,6 +77,7 @@ export default {
   'Preflight': 'Kiểm tra trước',
   'Honey interface to repair': 'Interface Honey cần sửa',
   'Fix config & start': 'Sửa cấu hình & khởi động',
+  'Fix router peer AllowedIPs': 'Sửa AllowedIPs peer router',
   'Dry run': 'Chạy thử không thay đổi',
   'Run watchdog': 'Chạy watchdog',
   'Honey watchdog command completed': 'Đã chạy lệnh watchdog Honey',
