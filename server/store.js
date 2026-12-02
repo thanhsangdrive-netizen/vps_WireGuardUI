@@ -12,7 +12,7 @@ const CLIENT_FIELDS = new Set([
   'quota_used', 'quota_period', 'quota_period_start', 'rx_total', 'tx_total', 'wg_rx_seen',
   'wg_tx_seen', 'last_handshake', 'last_endpoint', 'created_at',
   'interface_id', 'routed_ips', 'mtu', 'peer_endpoint', 'peer_keepalive', 'group_id', 'firewall', 'monitor',
-  'exit_for', 'exit_fallback',
+  'exit_for', 'exit_fallback', 'honey_default_route',
 ]);
 
 const norm = (v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
