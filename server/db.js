@@ -273,6 +273,10 @@ const MIGRATIONS = [
     WHEN 'blue' THEN 'ink' WHEN 'orange' THEN 'amber' WHEN 'aqua' THEN 'stone' WHEN 'yellow' THEN 'amber'
     WHEN 'magenta' THEN 'pink' WHEN 'green' THEN 'stone' WHEN 'violet' THEN 'pink' ELSE color END;
   `,
+  // v9: mark Honey router peers whose server-side AllowedIPs also carries the internet default route.
+  `
+  ALTER TABLE clients ADD COLUMN honey_default_route INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 function openDb(dataDir) {
