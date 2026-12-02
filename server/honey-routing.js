@@ -61,6 +61,12 @@ function isDeletableHoneyInterface(name) {
   return /^wg-honey-r[1-9][0-9]{0,2}$/.test(String(name || ''));
 }
 
+function mergeAllowedIpList(value, cidr) {
+  const items = String(value || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (!items.includes(cidr)) items.push(cidr);
+  return items.join(', ');
+}
+
 function createHoneyRouting({ config, vpn, store, log = console }) {
   const file = path.join(config.dataDir, 'honey-routing.json');
   let profiles = [];
@@ -484,6 +490,45 @@ function registerHoneyRoutingRoutes(router, deps) {
   router.post('/api/honey-routing/host-profiles/:id/delete', (ctx) => manager.deleteHostProfile(ctx.params.id));
   router.post('/api/honey-routing/dynamic/:action', async (ctx) => {
     const action = String(ctx.params.action || '');
+    if (action === 'fix-allowed-ips') {
+      const iface = String(ctx.body.interfaceName || '').trim();
+      if (!/^wg-honey-r[1-9][0-9]{0,2}$/.test(iface)) throw new HttpError(400, 'A specific wg-honey-rN interface is required');
+      const managed = deps.vpn.ifaces().find((x) => x.iface === iface);
+      if (!managed) throw new HttpError(409, iface + ' chưa được quản lý trong WireGuard UI.');
+      const settings = deps.vpn.publicSettings(managed.id);
+      const address = String(settings.address || '').split(',')[0].trim();
+      const addressMatch = /^10\.78\.(\d+)\.1\/30$/.exec(address);
+      if (!addressMatch) throw new HttpError(409, 'Honey server address không đúng dạng 10.78.x.1/30: ' + address);
+      const expectedPeerAddress = '10.78.' + addressMatch[1] + '.2/32';
+      const candidates = store.listClients(managed.id).filter((c) => String(c.address || '').trim() === expectedPeerAddress);
+      if (candidates.length !== 1) throw new HttpError(409, 'Cần đúng 1 client router có IP ' + expectedPeerAddress + ' trên ' + iface + '; hiện tìm thấy ' + candidates.length);
+      const client = candidates[0];
+      if (!client.enabled) throw new HttpError(409, 'Client router ' + client.name + ' đang tắt; hãy bật client trước.');
+      const otherDefaultPeer = store.listClients(managed.id).find((c) => c.id !== client.id && c.enabled &&
+        String(c.routed_ips || '').split(',').map((x) => x.trim()).includes('0.0.0.0/0'));
+      if (otherDefaultPeer) throw new HttpError(409, 'Peer khác (' + otherDefaultPeer.name + ') đã có 0.0.0.0/0. Không thể gán default route cho hai peer cùng interface.');
+      const previous = { allowed_ips: client.allowed_ips || '', routed_ips: client.routed_ips || '' };
+      const next = {
+        allowed_ips: mergeAllowedIpList(client.allowed_ips, '0.0.0.0/0'),
+        routed_ips: mergeAllowedIpList(client.routed_ips, '0.0.0.0/0'),
+      };
+      store.updateClient(client.id, next);
+      try {
+        await deps.vpn.apply({ ifaceId: managed.id, restart: true });
+        const live = await run('wg', ['show', iface, 'allowed-ips']);
+        const peerLine = live.split(/\r?\n/).find((line) => line.split(/[ \t]+/)[0] === client.public_key);
+        const liveAllowed = peerLine ? peerLine.split(/[ \t]+/).slice(1).join(' ') : '';
+        if (!liveAllowed.split(',').map((x) => x.trim()).includes('0.0.0.0/0')) {
+          throw new Error('Live WireGuard AllowedIPs sau apply chưa có 0.0.0.0/0 cho peer ' + client.name);
+        }
+      } catch (err) {
+        store.updateClient(client.id, previous);
+        await deps.vpn.apply({ ifaceId: managed.id, restart: true }).catch(() => {});
+        throw new HttpError(409, 'Fix AllowedIPs thất bại; đã khôi phục cấu hình DB trước đó. ' + err.message);
+      }
+      store.addEvent?.('routing', 'Fixed Honey router peer AllowedIPs for ' + iface + ' (' + client.name + ')');
+      return { output: iface + ' / ' + client.name + '\nServer peer AllowedIPs: ' + expectedPeerAddress + ', 0.0.0.0/0\nClient AllowedIPs: ' + next.allowed_ips + '\nĐã lưu vào WireGuard UI và apply/restart interface. wg0 không bị tác động.' };
+    }
     if (action === 'preflight') {
       const iface = String(ctx.body.interfaceName || '').trim();
       if (iface && !/^wg-honey-r[1-9][0-9]{0,2}$/.test(iface)) throw new HttpError(400, 'Invalid Honey WireGuard interface');
@@ -559,4 +604,4 @@ function registerHoneyRoutingRoutes(router, deps) {
   router.get('/api/honey-routing/profiles/:id/containers', (ctx) => manager.containers(ctx.params.id));
   router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
 }
-module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface };
+module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList };
