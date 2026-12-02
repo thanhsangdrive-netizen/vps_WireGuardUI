@@ -413,6 +413,28 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
         }
       }
     },
+    async checkIp(id) {
+      const p = getProfile(id);
+      if (!p.configured) throw new HttpError(409, 'Run Setup Firewall/Routing before checking the profile public IP');
+      if (!fs.existsSync('/sys/class/net/' + p.interfaceName)) throw new HttpError(409, 'WireGuard interface ' + p.interfaceName + ' is not present');
+      const routes = await run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => '');
+      if (!routes.split('\n').some((line) => new RegExp('^default\\s+dev\\s+' + p.interfaceName + '(?:\\s|$)').test(line.trim()))) {
+        throw new HttpError(409, 'Profile routing table has no default route through ' + p.interfaceName + '. Re-apply firewall/routing first.');
+      }
+      // Run a temporary helper container on this profile's Docker network. Its
+      // public IP lookup follows the profile source-policy route, not host WAN.
+      const output = (await docker([
+        'run', '--rm', '--network', p.networkName, '--pull=missing',
+        'curlimages/curl:8.12.1', '-4', '--fail', '--silent', '--show-error',
+        '--max-time', '20', 'https://api.ipify.org',
+      ], 120000)).trim();
+      if (!/^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(output) ||
+          output.split('.').some((octet) => Number(octet) > 255)) {
+        throw new HttpError(502, 'Public IP lookup returned an invalid IPv4 value: ' + output.slice(0, 120));
+      }
+      if (store && store.addEvent) store.addEvent('routing', 'Checked public IP for Docker profile ' + p.name + ' via ' + p.interfaceName);
+      return { output: 'Profile: ' + p.name + '\nDocker network: ' + p.networkName + '\nWireGuard: ' + p.interfaceName + '\nPublic IPv4 from profile network: ' + output };
+    },
     async containers(id) {
       const p = getProfile(id);
       const raw = await docker(['ps', '-a', '--filter', 'label=com.vps.wgui.routing-profile=' + p.id, '--format', '{{json .}}']);
@@ -601,6 +623,7 @@ function registerHoneyRoutingRoutes(router, deps) {
     removeProfiles: !!ctx.body.removeProfiles, removeContainers: !!ctx.body.removeContainers,
   }));
   router.post('/api/honey-routing/profiles/:id/setup', (ctx) => manager.setup(ctx.params.id));
+  router.post('/api/honey-routing/profiles/:id/check-ip', (ctx) => manager.checkIp(ctx.params.id));
   router.get('/api/honey-routing/profiles/:id/containers', (ctx) => manager.containers(ctx.params.id));
   router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
 }
