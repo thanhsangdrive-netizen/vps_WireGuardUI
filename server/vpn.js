@@ -76,7 +76,7 @@ function createVpn({ config, store, controller, log }) {
   /** Networks routed behind enabled clients (need kernel routes on the server). */
   const routedNetworks = (clients) => [...new Set(clients
     .filter((c) => c.enabled)
-    .flatMap((c) => wgLib.splitList(c.routed_ips).map(ip.canonicalCidr).filter(Boolean)))];
+    .flatMap((c) => wgLib.splitList(c.routed_ips).map(ip.canonicalCidr).filter((c) => c && c !== '0.0.0.0/0')))];
 
   function routedNetworksFromConfig(text, s) {
     if (!text) return [];
@@ -84,7 +84,7 @@ function createVpn({ config, store, controller, log }) {
     return [...new Set(wgLib.parseConfig(text).peers
       .flatMap((p) => wgLib.splitList(p.allowedips))
       .map(ip.canonicalCidr)
-      .filter((c) => c && !subnets.some((n) => ip.cidrContains(n, c))))];
+      .filter((c) => c && c !== '0.0.0.0/0' && !subnets.some((n) => ip.cidrContains(n, c))))];
   }
 
   /** Per-client firewall rules take effect at once, without restarting the interface. */
@@ -889,7 +889,7 @@ function createVpn({ config, store, controller, log }) {
     keepalive: c.keepalive, expires_at: c.expires_at, quota_bytes: c.quota_bytes,
     quota_used: c.quota_used, quota_period: c.quota_period, quota_period_start: c.quota_period_start,
     rx_total: c.rx_total, tx_total: c.tx_total, created_at: c.created_at,
-    routed_ips: c.routed_ips, mtu: c.mtu, peer_endpoint: c.peer_endpoint, peer_keepalive: c.peer_keepalive,
+    routed_ips: c.routed_ips, honey_default_route: c.honey_default_route ? 1 : 0, mtu: c.mtu, peer_endpoint: c.peer_endpoint, peer_keepalive: c.peer_keepalive,
     firewall: c.firewall || null,
     monitor: c.monitor === undefined ? 1 : c.monitor ? 1 : 0,
     exit: exitBackup(c, names, keyOf),
@@ -978,6 +978,7 @@ function createVpn({ config, store, controller, log }) {
       address6: c.address6 || null,
       allowed_ips: opt(c.allowed_ips, ip.normalizeCidrList, 'allowed IPs'),
       routed_ips: routed,
+      honey_default_route: c.honey_default_route === 1 || c.honey_default_route === true ? 1 : 0,
       firewall: (() => {
         try { return normalizeFirewallRules(c.firewall); } catch { return fail('firewall rules'); }
       })(),

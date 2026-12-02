@@ -125,7 +125,7 @@ const isSet = (v) => v !== null && v !== undefined && v !== '';
 
 /** Everything a peer may send from: its tunnel address(es) plus networks routed behind it. */
 function peerAllowedIps(c) {
-  return [c.address, c.address6, ...splitList(c.routed_ips)].filter(Boolean);
+  return [c.address, c.address6, ...splitList(c.routed_ips), ...(c.honey_default_route ? ['0.0.0.0/0'] : [])].filter(Boolean);
 }
 
 const isExitClient = (c) => c.exit_for !== null && c.exit_for !== undefined;
@@ -133,7 +133,7 @@ const isExitClient = (c) => c.exit_for !== null && c.exit_for !== undefined;
 /** With an internet exit on the interface: its IPv4 VPN subnet and the sites behind its clients. */
 function exitInternalNets(s, clients) {
   if (!clients.some(isExitClient)) return null;
-  const nets = [networkCidr(s.address), ...clients.flatMap((c) => splitList(c.routed_ips)).filter((r) => !r.includes(':'))];
+  const nets = [networkCidr(s.address), ...clients.flatMap((c) => splitList(c.routed_ips)).filter((r) => !r.includes(':') && r !== '0.0.0.0/0')];
   return [...new Set(nets.filter(Boolean))];
 }
 

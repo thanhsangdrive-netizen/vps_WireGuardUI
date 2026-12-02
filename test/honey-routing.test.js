@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseCidr, validateProfile, isDeletableHoneyInterface } = require('../server/honey-routing');
+const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList } = require('../server/honey-routing');
 
 test('parseCidr canonicalizes network and rejects unsupported prefixes', () => {
   assert.deepEqual(parseCidr('172.30.173.14/24'), {
@@ -35,4 +35,17 @@ test('Honey server deletion allowlist only permits wg-honey-rN and protects wg0'
   assert.equal(isDeletableHoneyInterface('wg-honey-r1-extra'), false);
   assert.equal(isDeletableHoneyInterface('../wg-honey-r1'), false);
   assert.equal(isDeletableHoneyInterface('wg-honey-r0'), false);
+});
+
+
+test('mergeAllowedIpList appends default route once and preserves existing peer routes', () => {
+  assert.equal(mergeAllowedIpList('10.78.171.2/32', '0.0.0.0/0'), '10.78.171.2/32, 0.0.0.0/0');
+  assert.equal(mergeAllowedIpList('10.78.171.2/32, 0.0.0.0/0', '0.0.0.0/0'), '10.78.171.2/32, 0.0.0.0/0');
+});
+
+
+test('Honey router default route is rendered only when explicitly enabled on its peer', () => {
+  const { peerAllowedIps } = require('../server/wireguard');
+  assert.deepEqual(peerAllowedIps({ address: '10.78.171.2/32', honey_default_route: 1 }), ['10.78.171.2/32', '0.0.0.0/0']);
+  assert.deepEqual(peerAllowedIps({ address: '10.78.171.2/32', honey_default_route: 0 }), ['10.78.171.2/32']);
 });

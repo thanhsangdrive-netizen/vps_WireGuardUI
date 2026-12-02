@@ -492,6 +492,7 @@ test('database migration moves v1 settings into the interfaces table', () => {
   assert.equal(ifs[0].iface, 'wg0');
   assert.equal(ifs[0].publicKey, keys.publicKey);
   assert.equal(store.listClients()[0].interface_id, ifs[0].id);
+  assert.equal(store.listClients()[0].honey_default_route, 0, 'new Honey route flag migrates old clients with a safe default');
   assert.equal(store.getSetting('wg'), null);
 });
 
