@@ -60,11 +60,11 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
   const containers = useApiQuery<Container[]>(active ? '/api/honey-routing/profiles/' + active.id + '/containers' : null, { enabled: !!active?.configured, refetchInterval: 10000 });
 
-  const runDynamicAction = async (action: 'preflight' | 'dry-run' | 'watchdog' | 'fix') => {
+  const runDynamicAction = async (action: 'preflight' | 'dry-run' | 'watchdog' | 'fix' | 'fix-allowed-ips') => {
     setDynamicBusy(action);
     setDynamicOutput('');
     try {
-      const result = await post<{ output: string }>('/api/honey-routing/dynamic/' + action, action === 'fix' ? { interfaceName: dynamicInterface } : {});
+      const result = await post<{ output: string }>('/api/honey-routing/dynamic/' + action, action === 'fix' || action === 'fix-allowed-ips' ? { interfaceName: dynamicInterface } : {});
       setDynamicOutput(result.output || 'Completed with no output.');
       notify.success(t('Honey watchdog command completed'));
     } catch (err) {
@@ -213,6 +213,7 @@ export default function HoneyRoutingPage({ query }: PageProps) {
           </label>
           <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'preflight'} onClick={() => runDynamicAction('preflight')}>{t('Preflight')}</Button>
           <Button size="sm" disabled={!!dynamicBusy || !dynamicInterface} loading={dynamicBusy === 'fix'} onClick={() => runDynamicAction('fix')}>{t('Fix config & start')}</Button>
+          <Button size="sm" variant="outline" disabled={!!dynamicBusy || !dynamicInterface} loading={dynamicBusy === 'fix-allowed-ips'} onClick={() => runDynamicAction('fix-allowed-ips')}>{t('Fix router peer AllowedIPs')}</Button>
           <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'dry-run'} onClick={() => runDynamicAction('dry-run')}>{t('Dry run')}</Button>
           <Button size="sm" variant="outline" disabled={!!dynamicBusy} loading={dynamicBusy === 'watchdog'} onClick={() => runDynamicAction('watchdog')}>{t('Run watchdog')}</Button>
         </div>
