@@ -388,7 +388,6 @@ export default function HoneyRoutingPage({ query }: PageProps) {
                   <Button size="sm" variant="destructive" disabled={!!busy || !!routingActionBusy} loading={busy === 'delete-profile-' + p.id} onClick={() => deleteProfile(p)}><Trash2 className="size-3.5" />{t('Delete profile')}</Button>
                 </div>
                 {routingActionOutput?.profileId === p.id && <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 text-xs">{routingActionOutput.output}</pre>}
-                </div>
               </div>
             ))}
           </div>
