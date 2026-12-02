@@ -76,7 +76,7 @@ function createVpn({ config, store, controller, log }) {
   /** Networks routed behind enabled clients (need kernel routes on the server). */
   const routedNetworks = (clients) => [...new Set(clients
     .filter((c) => c.enabled)
-    .flatMap((c) => wgLib.splitList(c.routed_ips).map(ip.canonicalCidr).filter(Boolean)))];
+    .flatMap((c) => wgLib.splitList(c.routed_ips).map(ip.canonicalCidr).filter((c) => c && c !== '0.0.0.0/0')))];
 
   function routedNetworksFromConfig(text, s) {
     if (!text) return [];
@@ -84,7 +84,7 @@ function createVpn({ config, store, controller, log }) {
     return [...new Set(wgLib.parseConfig(text).peers
       .flatMap((p) => wgLib.splitList(p.allowedips))
       .map(ip.canonicalCidr)
-      .filter((c) => c && !subnets.some((n) => ip.cidrContains(n, c))))];
+      .filter((c) => c && c !== '0.0.0.0/0' && !subnets.some((n) => ip.cidrContains(n, c))))];
   }
 
   /** Per-client firewall rules take effect at once, without restarting the interface. */
