@@ -113,6 +113,20 @@ export default function HoneyRoutingPage({ query }: PageProps) {
     finally { setBusy(null); }
   };
 
+  const fixServerAllowedIps = async (server: InterfaceInfo) => {
+    setDynamicBusy('allowed-ips');
+    setDynamicOutput('');
+    try {
+      const result = await post<{ output: string }>('/api/honey-routing/dynamic/fix-allowed-ips', { interfaceName: server.name });
+      setDynamicOutput(result.output || t('Completed with no output.'));
+      await refreshAll();
+      notify.success(t('Honey router peer AllowedIPs fixed'));
+    } catch (err) {
+      setDynamicOutput(err instanceof Error ? err.message : String(err));
+      notify.error(err);
+    } finally { setDynamicBusy(null); }
+  };
+
   const fixProfileAllowedIps = async (p: Profile) => {
     setRoutingActionBusy(p.id + ':allowed-ips');
     setRoutingActionOutput(null);
@@ -285,6 +299,9 @@ export default function HoneyRoutingPage({ query }: PageProps) {
                   </div>
                   {server.profiles.length > 0 && <div className="mt-1 text-xs text-muted-foreground">{server.profiles.map((p) => p.name + ' (' + p.networkName + ')').join(' · ')}</div>}
                 </div>
+                {server.deletable && server.up && <Button size="sm" variant="outline" disabled={!!dynamicBusy || !!busy} loading={dynamicBusy === 'allowed-ips'} onClick={() => fixServerAllowedIps(server)}>
+                  <ShieldCheck className="size-3.5" />{t('Fix router peer AllowedIPs')}
+                </Button>}
                 <Button size="sm" variant="destructive" disabled={!server.deletable || server.managed || !server.configured} loading={busy === 'delete-interface-' + server.name} onClick={() => deleteHoneyServer(server)}>
                   <Trash2 className="size-3.5" />{t('Delete old server')}
                 </Button>
