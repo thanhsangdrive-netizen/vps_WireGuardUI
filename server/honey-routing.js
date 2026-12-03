@@ -523,26 +523,26 @@ function registerHoneyRoutingRoutes(router, deps) {
         const confPath = path.join(deps.config.wgDir || '/etc/wireguard', iface + '.conf');
         if (!fs.existsSync(confPath) || !fs.existsSync('/sys/class/net/' + iface)) throw new HttpError(409, iface + ' config/interface is not available');
         const original = await fsp.readFile(confPath, 'utf8');
-        const address = /^\\s*Address\\s*=\\s*([^\\r\\n]+)/im.exec(original)?.[1]?.split(',')[0].trim() || '';
-        const addressMatch = /^10\\.78\\.(\\d+)\\.1\\/30$/.exec(address);
+        const address = /^\s*Address\s*=\s*([^\r\n]+)/im.exec(original)?.[1]?.split(',')[0].trim() || '';
+        const addressMatch = /^10\.78\.(\d+)\.1\/30$/.exec(address);
         if (!addressMatch) throw new HttpError(409, 'Honey server address không đúng dạng 10.78.x.1/30: ' + address);
         const expectedPeerAddress = '10.78.' + addressMatch[1] + '.2/32';
-        const sections = original.split(/(?=^\\s*\\[)/m);
-        const peers = sections.map((section, index) => ({ section, index })).filter(x => /^\\s*\\[Peer\\]/im.test(x.section));
+        const sections = original.split(/(?=^\s*\[)/m);
+        const peers = sections.map((section, index) => ({ section, index })).filter(x => /^\s*\[Peer\]/im.test(x.section));
         const candidates = peers.filter(x => {
-          const allowed = /^\\s*AllowedIPs\\s*=\\s*([^\\r\\n]+)/im.exec(x.section)?.[1] || '';
+          const allowed = /^\s*AllowedIPs\s*=\s*([^\r\n]+)/im.exec(x.section)?.[1] || '';
           return allowed.split(',').map(v => v.trim()).includes(expectedPeerAddress);
         });
         if (candidates.length !== 1) throw new HttpError(409, 'Cần đúng 1 peer có IP ' + expectedPeerAddress + ' trên ' + iface + '; hiện tìm thấy ' + candidates.length);
         const target = candidates[0];
-        const publicKey = /^\\s*PublicKey\\s*=\\s*([^\\r\\n]+)/im.exec(target.section)?.[1]?.trim();
+        const publicKey = /^\s*PublicKey\s*=\s*([^\r\n]+)/im.exec(target.section)?.[1]?.trim();
         if (!publicKey) throw new HttpError(409, 'Peer Router không có PublicKey hợp lệ');
-        const otherDefault = peers.some(x => x.index !== target.index && (/^\\s*AllowedIPs\\s*=\\s*([^\\r\\n]+)/im.exec(x.section)?.[1] || '').split(',').map(v => v.trim()).includes('0.0.0.0/0'));
+        const otherDefault = peers.some(x => x.index !== target.index && (/^\s*AllowedIPs\s*=\s*([^\r\n]+)/im.exec(x.section)?.[1] || '').split(',').map(v => v.trim()).includes('0.0.0.0/0'));
         if (otherDefault) throw new HttpError(409, 'Peer khác trên ' + iface + ' đã có 0.0.0.0/0; từ chối gán trùng default route');
-        const oldAllowed = /^\\s*AllowedIPs\\s*=\\s*([^\\r\\n]+)/im.exec(target.section)?.[1] || expectedPeerAddress;
+        const oldAllowed = /^\s*AllowedIPs\s*=\s*([^\r\n]+)/im.exec(target.section)?.[1] || expectedPeerAddress;
         const newAllowed = mergeAllowedIpList(oldAllowed, '0.0.0.0/0');
-        if (oldAllowed.split(',').map(v => v.trim()).includes('0.0.0.0/0')) return { output: iface + ' / ' + expectedPeerAddress + '\\nServer peer AllowedIPs đã có 0.0.0.0/0; không cần thay đổi.' };
-        const updatedSection = target.section.replace(/^([ \\t]*AllowedIPs[ \\t]*=[ \\t]*)[^\\r\\n]*/im, '$1' + newAllowed);
+        if (oldAllowed.split(',').map(v => v.trim()).includes('0.0.0.0/0')) return { output: iface + ' / ' + expectedPeerAddress + '\nServer peer AllowedIPs đã có 0.0.0.0/0; không cần thay đổi.' };
+        const updatedSection = target.section.replace(/^([ \t]*AllowedIPs[ \t]*=[ \t]*)[^\r\n]*/im, '$1' + newAllowed);
         sections[target.index] = updatedSection;
         const updated = sections.join('');
         const archiveDir = path.join(deps.config.dataDir, 'wireguard-archive');
@@ -556,8 +556,8 @@ function registerHoneyRoutingRoutes(router, deps) {
           await fsp.rename(tmpPath, confPath);
           await run('wg', ['set', iface, 'peer', publicKey, 'allowed-ips', newAllowed]);
           const live = await run('wg', ['show', iface, 'allowed-ips']);
-          const peerLine = live.split(/\\r?\\n/).find(line => line.split(/[ \\t]+/)[0] === publicKey);
-          if (!(peerLine || '').split(/[ \\t]+/).slice(1).join(' ').split(',').map(v => v.trim()).includes('0.0.0.0/0')) {
+          const peerLine = live.split(/\r?\n/).find(line => line.split(/[ \t]+/)[0] === publicKey);
+          if (!(peerLine || '').split(/[ \t]+/).slice(1).join(' ').split(',').map(v => v.trim()).includes('0.0.0.0/0')) {
             throw new Error('Runtime WireGuard chưa nhận 0.0.0.0/0 cho peer Router1');
           }
         } catch (err) {
@@ -567,7 +567,7 @@ function registerHoneyRoutingRoutes(router, deps) {
           throw new HttpError(409, 'Sửa standalone Honey peer thất bại; đã rollback cấu hình và runtime. ' + err.message);
         }
         deps.store?.addEvent?.('routing', 'Fixed standalone Honey peer AllowedIPs for ' + iface);
-        return { output: iface + ' / ' + expectedPeerAddress + '\\nServer peer AllowedIPs: ' + newAllowed + '\\nĐã backup: ' + backupPath + '\\nĐã cập nhật file và runtime; không restart interface, không tác động wg0/wg1.' };
+        return { output: iface + ' / ' + expectedPeerAddress + '\nServer peer AllowedIPs: ' + newAllowed + '\nĐã backup: ' + backupPath + '\nĐã cập nhật file và runtime; không restart interface, không tác động wg0/wg1.' };
       }
       const settings = deps.vpn.publicSettings(managed.id);
       const address = String(settings.address || '').split(',')[0].trim();
