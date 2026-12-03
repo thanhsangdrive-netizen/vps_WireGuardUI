@@ -519,7 +519,7 @@ function registerHoneyRoutingRoutes(router, deps) {
       if (!managed) {
         // Standalone Honey servers are intentionally outside the main WireGuard UI database.
         // Update only the matching Router peer in this Honey interface; never restart wg0/wg1.
-        if (config.mock || process.platform !== 'linux') throw new HttpError(409, 'Standalone Honey peer repair requires a real Linux host');
+        if (deps.config.mock || process.platform !== 'linux') throw new HttpError(409, 'Standalone Honey peer repair requires a real Linux host');
         const confPath = path.join(deps.config.wgDir || '/etc/wireguard', iface + '.conf');
         if (!fs.existsSync(confPath) || !fs.existsSync('/sys/class/net/' + iface)) throw new HttpError(409, iface + ' config/interface is not available');
         const original = await fsp.readFile(confPath, 'utf8');
