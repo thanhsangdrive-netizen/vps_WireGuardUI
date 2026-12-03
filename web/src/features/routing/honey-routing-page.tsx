@@ -113,7 +113,7 @@ export default function HoneyRoutingPage({ query }: PageProps) {
     finally { setBusy(null); }
   };
 
-  const fixServerAllowedIps = async (server: InterfaceInfo) => {
+  const fixServerAllowedIps = async (server: HoneyInterface) => {
     setDynamicBusy('allowed-ips');
     setDynamicOutput('');
     try {
