@@ -61,6 +61,10 @@ function isDeletableHoneyInterface(name) {
   return /^wg-honey-r[1-9][0-9]{0,2}$/.test(String(name || ''));
 }
 
+function parseAllowedIpTokens(value) {
+  return String(value || '').split(/[ ,\t\r\n]+/).map((x) => x.trim()).filter(Boolean);
+}
+
 function mergeAllowedIpList(value, cidr) {
   const items = String(value || '').split(',').map((x) => x.trim()).filter(Boolean);
   if (!items.includes(cidr)) items.push(cidr);
@@ -557,7 +561,7 @@ function registerHoneyRoutingRoutes(router, deps) {
           await run('wg', ['set', iface, 'peer', publicKey, 'allowed-ips', newAllowed]);
           const live = await run('wg', ['show', iface, 'allowed-ips']);
           const peerLine = live.split(/\r?\n/).find(line => line.split(/[ \t]+/)[0] === publicKey);
-          if (!(peerLine || '').split(/[ \t]+/).slice(1).join(' ').split(',').map(v => v.trim()).includes('0.0.0.0/0')) {
+          if (!parseAllowedIpTokens((peerLine || '').split(/[ \t]+/).slice(1).join(' ')).includes('0.0.0.0/0')) {
             throw new Error('Runtime WireGuard chưa nhận 0.0.0.0/0 cho peer Router1');
           }
         } catch (err) {
@@ -592,7 +596,7 @@ function registerHoneyRoutingRoutes(router, deps) {
         const live = await run('wg', ['show', iface, 'allowed-ips']);
         const peerLine = live.split(/\r?\n/).find((line) => line.split(/[ \t]+/)[0] === client.public_key);
         const liveAllowed = peerLine ? peerLine.split(/[ \t]+/).slice(1).join(' ') : '';
-        if (!liveAllowed.split(',').map((x) => x.trim()).includes('0.0.0.0/0')) {
+        if (!parseAllowedIpTokens(liveAllowed).includes('0.0.0.0/0')) {
           throw new Error('Live WireGuard AllowedIPs sau apply chưa có 0.0.0.0/0 cho peer ' + client.name);
         }
       } catch (err) {
@@ -679,4 +683,4 @@ function registerHoneyRoutingRoutes(router, deps) {
   router.get('/api/honey-routing/profiles/:id/containers', (ctx) => manager.containers(ctx.params.id));
   router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
 }
-module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList };
+module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens };

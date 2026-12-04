@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList } = require('../server/honey-routing');
+const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens } = require('../server/honey-routing');
 
 test('parseCidr canonicalizes network and rejects unsupported prefixes', () => {
   assert.deepEqual(parseCidr('172.30.173.14/24'), {
@@ -48,4 +48,11 @@ test('Honey router default route is rendered only when explicitly enabled on its
   const { peerAllowedIps } = require('../server/wireguard');
   assert.deepEqual(peerAllowedIps({ address: '10.78.171.2/32', honey_default_route: 1 }), ['10.78.171.2/32', '0.0.0.0/0']);
   assert.deepEqual(peerAllowedIps({ address: '10.78.171.2/32', honey_default_route: 0 }), ['10.78.171.2/32']);
+});
+
+
+test('parseAllowedIpTokens accepts wg show whitespace output and config comma lists', () => {
+  assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32 0.0.0.0/0'), ['10.78.171.2/32', '0.0.0.0/0']);
+  assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32, 0.0.0.0/0'), ['10.78.171.2/32', '0.0.0.0/0']);
+  assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32\\t0.0.0.0/0\\n'), ['10.78.171.2/32', '0.0.0.0/0']);
 });
