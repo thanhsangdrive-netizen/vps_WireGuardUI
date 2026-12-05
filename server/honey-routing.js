@@ -419,7 +419,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
                 ['-w', '-C', 'FORWARD', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT'],
                 ['-w', '-C', 'FORWARD', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT'],
                 ['-w', '-t', 'nat', '-C', 'POSTROUTING', '-s', p.subnet, '-o', p.interfaceName, '-j', 'MASQUERADE'],
-              ].map((args) => run('iptables', args).then(() => true, () => false)),
+              ].map((args) => run('iptables', args).then(() => true, () => false))),
             ]);
             const healthy = isProfileRoutingHealthy(p, {
               interfaceUp: true,
