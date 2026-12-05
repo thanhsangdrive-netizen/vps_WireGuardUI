@@ -54,7 +54,7 @@ test('Honey router default route is rendered only when explicitly enabled on its
 test('parseAllowedIpTokens accepts wg show whitespace output and config comma lists', () => {
   assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32 0.0.0.0/0'), ['10.78.171.2/32', '0.0.0.0/0']);
   assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32, 0.0.0.0/0'), ['10.78.171.2/32', '0.0.0.0/0']);
-  assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32\\t0.0.0.0/0\\n'), ['10.78.171.2/32', '0.0.0.0/0']);
+  assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32\\t0.0.0.0/0\n'), ['10.78.171.2/32', '0.0.0.0/0']);
 });
 
 test('routing health requires interface, Docker network, policy routes, guard and all firewall rules', () => {
@@ -69,8 +69,8 @@ test('routing health requires interface, Docker network, policy routes, guard an
     interfaceUp: true,
     networkExists: true,
     firewallHealthy: true,
-    routes: 'default dev wg-honey-r1 scope link\\n172.30.171.0/24 dev br-honey-r171 scope link',
-    rules: '18342: from 172.30.171.0/24 lookup 20171\\n18343: from 172.30.171.0/24 unreachable',
+    routes: 'default dev wg-honey-r1 scope link\n172.30.171.0/24 dev br-honey-r171 scope link',
+    rules: '18342: from 172.30.171.0/24 lookup 20171\n18343: from 172.30.171.0/24 unreachable',
   };
   assert.equal(isProfileRoutingHealthy(profile, healthy), true);
   assert.equal(isProfileRoutingHealthy(profile, { ...healthy, networkExists: false }), false);
