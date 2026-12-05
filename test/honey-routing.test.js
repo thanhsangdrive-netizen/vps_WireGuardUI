@@ -54,7 +54,7 @@ test('Honey router default route is rendered only when explicitly enabled on its
 test('parseAllowedIpTokens accepts wg show whitespace output and config comma lists', () => {
   assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32 0.0.0.0/0'), ['10.78.171.2/32', '0.0.0.0/0']);
   assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32, 0.0.0.0/0'), ['10.78.171.2/32', '0.0.0.0/0']);
-  assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32\\t0.0.0.0/0\n'), ['10.78.171.2/32', '0.0.0.0/0']);
+  assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32\\t0.0.0.0/0\\n'), ['10.78.171.2/32', '0.0.0.0/0']);
 });
 
 test('routing health requires interface, Docker network, policy routes, guard and all firewall rules', () => {
