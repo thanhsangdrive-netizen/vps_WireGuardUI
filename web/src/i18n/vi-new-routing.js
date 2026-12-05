@@ -101,4 +101,6 @@ export default {
   'Honey router peer created': 'Đã tạo peer router Honey',
   'Honey router WireGuard QR': 'Mã QR WireGuard của router Honey',
   'Router WireGuard configuration': 'Cấu hình WireGuard router',
+  'Completed with no output.': 'Đã hoàn tất, không có nội dung đầu ra.',
+  'Before setup: set Table=off on the WireGuard interface and ensure its router peer AllowedIPs includes 0.0.0.0/0. This keeps wg-quick from changing the main routing table.': 'Trước khi thiết lập: đặt Table=off trên interface WireGuard và bảo đảm AllowedIPs của peer router có 0.0.0.0/0. Cấu hình này ngăn wg-quick thay đổi bảng định tuyến main.',
 };
