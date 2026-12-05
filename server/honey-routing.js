@@ -73,13 +73,13 @@ function mergeAllowedIpList(value, cidr) {
 
 function isProfileRoutingHealthy(p, state) {
   if (!state.interfaceUp || !state.networkExists || !state.firewallHealthy) return false;
-  const routeLines = String(state.routes || '').split('\\n').filter(Boolean);
+  const routeLines = String(state.routes || '').split('\n').filter(Boolean);
   const hasDefault = routeLines.some((line) => {
-    const parts = line.trim().split(/\\s+/);
+    const parts = line.trim().split(/\s+/);
     return parts[0] === 'default' && parts[1] === 'dev' && parts[2] === p.interfaceName;
   });
   const hasConnected = routeLines.some((line) => line.trim().startsWith(p.subnet + ' dev ' + p.bridgeName));
-  const rules = String(state.rules || '').split('\\n');
+  const rules = String(state.rules || '').split('\n');
   const hasPolicy = rules.some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
   const guardPriority = Number(p.priority) + 1;
   const hasGuard = rules.some((line) => line.trim().startsWith(guardPriority + ':') && line.includes('from ' + p.subnet) && line.includes('unreachable'));
@@ -154,9 +154,9 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       const confPath = path.join(config.wgDir || '/etc/wireguard', p.interfaceName + '.conf');
       if (!fs.existsSync(confPath)) throw new HttpError(409, 'WireGuard interface config not found: ' + confPath);
       const text = fs.readFileSync(confPath, 'utf8');
-      const match = /^\\s*Table\\s*=\\s*([^\\r\\n]+)/im.exec(text);
+      const match = /^\\s*Table\\s*=\\s*([^\\r\n]+)/im.exec(text);
       tableSetting = String(match?.[1] || '').trim().toLowerCase();
-      const addr = /^\\s*Address\\s*=\\s*([^\\r\\n]+)/im.exec(text)?.[1] || '';
+      const addr = /^\\s*Address\\s*=\\s*([^\\r\n]+)/im.exec(text)?.[1] || '';
       if (addr.split(',').some(a => ip.cidrsOverlap(a.trim(), p.subnet))) throw new HttpError(409, 'Docker subnet overlaps WireGuard network ' + p.interfaceName + ' (' + addr + ')');
     }
     if (tableSetting !== 'off') throw new HttpError(409, 'Set Table=off in ' + p.interfaceName + '.conf before policy-routing setup; this prevents wg-quick from changing the main routing table');
@@ -203,7 +203,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     const p = getProfile(id);
     const label = 'com.vps.wgui.routing-profile=' + p.id;
     const rawIds = await docker(['ps', '-a', '--filter', 'label=' + label, '--format', '{{.ID}}']);
-    const ids = rawIds ? rawIds.split(/\\r?\\n/).filter(Boolean) : [];
+    const ids = rawIds ? rawIds.split(/\\r?\n/).filter(Boolean) : [];
     if (ids.length && !removeContainers) {
       throw new HttpError(409, 'This routing profile has Docker containers attached. Confirm removal of its containers first.', { containers: ids.length });
     }
@@ -256,7 +256,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
 
   async function systemInterfaces() {
     const upText = await run('wg', ['show', 'interfaces']).catch(() => '');
-    const upNames = new Set(upText.split(/\\s+/).filter(Boolean));
+    const upNames = new Set(upText.split(/\s+/).filter(Boolean));
     let files = [];
     try { files = await fsp.readdir(config.wgDir || '/etc/wireguard'); } catch {}
     for (const fileName of files) if (fileName.endsWith('.conf')) upNames.add(fileName.slice(0, -5));
@@ -268,7 +268,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       if (upNames.has(name) && fs.existsSync('/sys/class/net/' + name)) {
         try {
           const peers = await run('wg', ['show', name, 'peers']);
-          peerCount = peers ? peers.split(/\\r?\\n/).filter(Boolean).length : 0;
+          peerCount = peers ? peers.split(/\\r?\n/).filter(Boolean).length : 0;
         } catch {}
       }
       return {
@@ -445,7 +445,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       if (!p.configured) throw new HttpError(409, 'Run Setup Firewall/Routing before checking the profile public IP');
       if (!fs.existsSync('/sys/class/net/' + p.interfaceName)) throw new HttpError(409, 'WireGuard interface ' + p.interfaceName + ' is not present');
       const routes = await run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => '');
-      if (!routes.split('\n').some((line) => new RegExp('^default\\s+dev\\s+' + p.interfaceName + '(?:\\s|$)').test(line.trim()))) {
+      if (!routes.split('\n').some((line) => new RegExp('^default\s+dev\s+' + p.interfaceName + '(?:\\s|$)').test(line.trim()))) {
         throw new HttpError(409, 'Profile routing table has no default route through ' + p.interfaceName + '. Re-apply firewall/routing first.');
       }
       // Run a temporary helper container on this profile's Docker network. Its
@@ -510,7 +510,7 @@ function registerHoneyRoutingRoutes(router, deps) {
     return new Promise((resolve, reject) => {
       if (!fs.existsSync(dynamicScript)) return reject(new HttpError(503, 'Managed Honey watchdog script is not installed in this app build'));
       execFile('python3', [dynamicScript].concat(args), { timeout: 180000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
-        const output = String(stdout || '') + (stderr ? '\\n' + String(stderr) : '');
+        const output = String(stdout || '') + (stderr ? '\n' + String(stderr) : '');
         if (err) return reject(new HttpError(409, output.trim() || err.message));
         resolve({ output: output.trim() });
       });
