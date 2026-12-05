@@ -71,6 +71,21 @@ function mergeAllowedIpList(value, cidr) {
   return items.join(', ');
 }
 
+function isProfileRoutingHealthy(p, state) {
+  if (!state.interfaceUp || !state.networkExists || !state.firewallHealthy) return false;
+  const routeLines = String(state.routes || '').split('\n').filter(Boolean);
+  const hasDefault = routeLines.some((line) => {
+    const parts = line.trim().split(/\s+/);
+    return parts[0] === 'default' && parts[1] === 'dev' && parts[2] === p.interfaceName;
+  });
+  const hasConnected = routeLines.some((line) => line.trim().startsWith(p.subnet + ' dev ' + p.bridgeName));
+  const rules = String(state.rules || '').split('\n');
+  const hasPolicy = rules.some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
+  const guardPriority = Number(p.priority) + 1;
+  const hasGuard = rules.some((line) => line.trim().startsWith(guardPriority + ':') && line.includes('from ' + p.subnet) && line.includes('unreachable'));
+  return hasDefault && hasConnected && hasPolicy && hasGuard;
+}
+
 function createHoneyRouting({ config, vpn, store, log = console }) {
   const file = path.join(config.dataDir, 'honey-routing.json');
   let profiles = [];
@@ -394,18 +409,26 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
           // wg-quick restart removes kernel routes/rules, so the checks below
           // detect that and re-run the idempotent setup.
           if (fs.existsSync('/sys/class/net/' + p.interfaceName)) {
-            const [routes, rules] = await Promise.all([
+            const [routes, rules, networkExists, firewallChecks] = await Promise.all([
               run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => ''),
               run('ip', ['-4', 'rule', 'show']).catch(() => ''),
+              docker(['network', 'inspect', p.networkName]).then(() => true, () => false),
+              Promise.all([
+                ['-w', '-C', 'DOCKER-USER', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT'],
+                ['-w', '-C', 'DOCKER-USER', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT'],
+                ['-w', '-C', 'FORWARD', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT'],
+                ['-w', '-C', 'FORWARD', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT'],
+                ['-w', '-t', 'nat', '-C', 'POSTROUTING', '-s', p.subnet, '-o', p.interfaceName, '-j', 'MASQUERADE'],
+              ].map((args) => run('iptables', args).then(() => true, () => false))),
             ]);
-            const routeLines = routes.split('\n').filter(Boolean);
-            const hasDefault = routeLines.some((line) => new RegExp('^default\\s+dev\\s+' + p.interfaceName + '(?:\\s|$)').test(line.trim()));
-            const hasConnected = routeLines.some((line) => line.trim().startsWith(p.subnet + ' dev ' + p.bridgeName));
-            const hasPolicy = rules.split('\n').some((line) => line.trim().startsWith(p.priority + ':') && line.includes('from ' + p.subnet) && line.includes('lookup ' + p.table));
-            if (hasDefault && hasConnected && hasPolicy) {
-              await docker(['network', 'inspect', p.networkName]);
-              continue;
-            }
+            const healthy = isProfileRoutingHealthy(p, {
+              interfaceUp: true,
+              routes,
+              rules,
+              networkExists,
+              firewallHealthy: firewallChecks.every(Boolean),
+            });
+            if (healthy) continue;
           } else {
             // The interface can start after the UI. The periodic retry below
             // will restore it when wg-quick@wg-honey-rN becomes active.
@@ -683,4 +706,4 @@ function registerHoneyRoutingRoutes(router, deps) {
   router.get('/api/honey-routing/profiles/:id/containers', (ctx) => manager.containers(ctx.params.id));
   router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
 }
-module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens };
+module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy };

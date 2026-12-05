@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens } = require('../server/honey-routing');
+const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy } = require('../server/honey-routing');
 
 test('parseCidr canonicalizes network and rejects unsupported prefixes', () => {
   assert.deepEqual(parseCidr('172.30.173.14/24'), {
@@ -54,5 +54,27 @@ test('Honey router default route is rendered only when explicitly enabled on its
 test('parseAllowedIpTokens accepts wg show whitespace output and config comma lists', () => {
   assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32 0.0.0.0/0'), ['10.78.171.2/32', '0.0.0.0/0']);
   assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32, 0.0.0.0/0'), ['10.78.171.2/32', '0.0.0.0/0']);
-  assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32\\t0.0.0.0/0\\n'), ['10.78.171.2/32', '0.0.0.0/0']);
+  assert.deepEqual(parseAllowedIpTokens('10.78.171.2/32\t0.0.0.0/0\n'), ['10.78.171.2/32', '0.0.0.0/0']);
+});
+
+test('routing health requires interface, Docker network, policy routes, guard and all firewall rules', () => {
+  const profile = {
+    interfaceName: 'wg-honey-r1',
+    subnet: '172.30.171.0/24',
+    bridgeName: 'br-honey-r171',
+    table: 20171,
+    priority: 18342,
+  };
+  const healthy = {
+    interfaceUp: true,
+    networkExists: true,
+    firewallHealthy: true,
+    routes: 'default dev wg-honey-r1 scope link\n172.30.171.0/24 dev br-honey-r171 scope link',
+    rules: '18342: from 172.30.171.0/24 lookup 20171\n18343: from 172.30.171.0/24 unreachable',
+  };
+  assert.equal(isProfileRoutingHealthy(profile, healthy), true);
+  assert.equal(isProfileRoutingHealthy(profile, { ...healthy, networkExists: false }), false);
+  assert.equal(isProfileRoutingHealthy(profile, { ...healthy, firewallHealthy: false }), false);
+  assert.equal(isProfileRoutingHealthy(profile, { ...healthy, rules: '18342: from 172.30.171.0/24 lookup 20171' }), false);
+  assert.equal(isProfileRoutingHealthy(profile, { ...healthy, routes: 'default dev eth0' }), false);
 });
