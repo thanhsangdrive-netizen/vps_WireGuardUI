@@ -65,6 +65,23 @@ function parseAllowedIpTokens(value) {
   return String(value || '').split(/[ ,\t\r\n]+/).map((x) => x.trim()).filter(Boolean);
 }
 
+function buildHoneygainCommand({ email, password, deviceName, command = [] }) {
+  const accountEmail = String(email || '').trim();
+  const accountPassword = String(password || '');
+  const device = String(deviceName || '').trim();
+  if (!accountEmail || !accountPassword || /[\0\r\n]/.test(accountEmail + accountPassword)) {
+    throw new HttpError(400, 'Honeygain image requires a valid email and password');
+  }
+  if (!device || device.length > 64 || /[\0\r\n]/.test(device)) {
+    throw new HttpError(400, 'Honeygain device name is required (max 64 characters)', { field: 'deviceName' });
+  }
+  const extra = Array.isArray(command) ? command : [];
+  if (extra.some((arg) => /^-(?:tou-accept|email|pass|device)$/.test(String(arg)))) {
+    throw new HttpError(400, 'Do not override Honeygain authentication or device arguments in extra command arguments');
+  }
+  return ['-tou-accept', '-email', accountEmail, '-pass', accountPassword, '-device', device].concat(extra);
+}
+
 function mergeAllowedIpList(value, cidr) {
   const items = String(value || '').split(',').map((x) => x.trim()).filter(Boolean);
   if (!items.includes(cidr)) items.push(cidr);
@@ -140,6 +157,37 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     try { await run('iptables', ['-w'].concat(check)); }
     catch { await run('iptables', ['-w'].concat(insert)); }
   }
+  async function assertProfileReady(p) {
+    if (!fs.existsSync('/sys/class/net/' + p.interfaceName)) throw new HttpError(409, 'WireGuard interface ' + p.interfaceName + ' is not up');
+    let networkRaw;
+    try { networkRaw = await docker(['network', 'inspect', p.networkName]); }
+    catch { throw new HttpError(409, 'Docker network is missing; run Setup Firewall/Routing again'); }
+    let network;
+    try { network = JSON.parse(networkRaw)[0]; } catch { throw new HttpError(503, 'Docker returned invalid network metadata'); }
+    const cfg = network && network.IPAM && network.IPAM.Config && network.IPAM.Config[0] || {};
+    const bridge = network && network.Options && network.Options['com.docker.network.bridge.name'];
+    const actualBridge = bridge || (network && network.Id ? 'br-' + network.Id.slice(0, 12) : '');
+    if (!network || network.Driver !== 'bridge' || cfg.Subnet !== p.subnet || cfg.Gateway !== p.gateway || actualBridge !== p.bridgeName) {
+      throw new HttpError(409, 'Docker network does not match this routing profile; refusing to create container');
+    }
+    const [routes, rules] = await Promise.all([
+      run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => ''),
+      run('ip', ['-4', 'rule', 'show']).catch(() => ''),
+    ]);
+    const firewallArgs = [
+      ['-w', '-C', 'DOCKER-USER', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT'],
+      ['-w', '-C', 'DOCKER-USER', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT'],
+      ['-w', '-C', 'FORWARD', '-i', p.bridgeName, '-o', p.interfaceName, '-s', p.subnet, '-j', 'ACCEPT'],
+      ['-w', '-C', 'FORWARD', '-i', p.interfaceName, '-o', p.bridgeName, '-d', p.subnet, '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT'],
+      ['-w', '-t', 'nat', '-C', 'POSTROUTING', '-s', p.subnet, '-o', p.interfaceName, '-j', 'MASQUERADE'],
+    ];
+    const checks = await Promise.all(firewallArgs.map((args) => run('iptables', args).then(() => true, () => false)));
+    const healthy = isProfileRoutingHealthy(p, {
+      interfaceUp: true, networkExists: true, routes, rules, firewallHealthy: checks.every(Boolean),
+    });
+    if (!healthy) throw new HttpError(409, 'Routing/firewall health check failed. Container creation is blocked to prevent WAN fallback; re-apply Setup Firewall/Routing.');
+  }
+
   async function setup(p) {
     if (config.mock) throw new HttpError(409, 'Routing setup is disabled in demo/mock mode');
     if (!fs.existsSync('/sys/class/net/' + p.interfaceName)) throw new HttpError(409, 'WireGuard interface ' + p.interfaceName + ' is not up');
@@ -387,8 +435,8 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
 
     async create(body) {
       const v = validateProfile(body);
-      if (profiles.some((p) => p.subnet === v.subnet || p.table === v.table || p.priority === v.priority || p.priority + 1 === v.priority || p.priority === v.priority + 1 || p.bridgeName === v.bridgeName || p.networkName === v.networkName))
-        throw new HttpError(409, 'Subnet, table, priority, bridge or Docker network is already assigned');
+      if (profiles.some((p) => p.interfaceName === v.interfaceName || p.subnet === v.subnet || p.table === v.table || p.priority === v.priority || p.priority + 1 === v.priority || p.priority === v.priority + 1 || p.bridgeName === v.bridgeName || p.networkName === v.networkName))
+        throw new HttpError(409, 'This WireGuard interface already has a routing profile, or subnet, table, priority, bridge or Docker network is already assigned');
       const managed = vpn.ifaces().some((i) => i.iface === v.interfaceName);
       const exists = managed || fs.existsSync('/sys/class/net/' + v.interfaceName);
       if (!exists) throw new HttpError(400, 'WireGuard interface does not exist or is not up', { field: 'interfaceName' });
@@ -443,6 +491,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     async checkIp(id) {
       const p = getProfile(id);
       if (!p.configured) throw new HttpError(409, 'Run Setup Firewall/Routing before checking the profile public IP');
+      await assertProfileReady(p);
       if (!fs.existsSync('/sys/class/net/' + p.interfaceName)) throw new HttpError(409, 'WireGuard interface ' + p.interfaceName + ' is not present');
       const routes = await run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => '');
       if (!routes.split('\n').some((line) => new RegExp('^default\\s+dev\\s+' + p.interfaceName + '(?:\\s|$)').test(line.trim()))) {
@@ -467,20 +516,45 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       const raw = await docker(['ps', '-a', '--filter', 'label=com.vps.wgui.routing-profile=' + p.id, '--format', '{{json .}}']);
       return raw ? raw.split('\n').map((line) => JSON.parse(line)) : [];
     },
+    async containerAction(id, containerId, action) {
+      const p = getProfile(id);
+      const target = String(containerId || '').trim();
+      if (!/^[a-f0-9]{12,64}$/i.test(target)) throw new HttpError(400, 'Invalid Docker container ID');
+      const allowed = new Set(['start', 'stop', 'restart', 'remove', 'logs']);
+      if (!allowed.has(action)) throw new HttpError(400, 'Unsupported container action');
+      const metadata = await docker(['inspect', '--format', '{{index .Config.Labels "com.vps.wgui.routing-profile"}}|{{.HostConfig.NetworkMode}}', target]);
+      const [profileId, networkMode] = metadata.split('|');
+      if (profileId !== p.id || networkMode !== p.networkName) {
+        throw new HttpError(403, 'Container does not belong to this routing profile/network');
+      }
+      if (action === 'logs') {
+        const output = await docker(['logs', '--tail', '200', target], 30000);
+        return { action, output };
+      }
+      if (action === 'remove') {
+        await docker(['rm', '-f', target], 120000);
+      } else {
+        await docker([action, target], 120000);
+      }
+      if (store && store.addEvent) store.addEvent('routing', 'Docker container ' + target + ' action: ' + action + ' (' + p.name + ')');
+      return { ok: true, action, containerId: target };
+    },
     async createContainer(id, b) {
       const p = getProfile(id);
       if (!p.configured) throw new HttpError(409, 'Run Setup Firewall/Routing before creating a Docker container');
+      await assertProfileReady(p);
       const name = String(b.name || '').trim(), image = String(b.image || '').trim();
       const env = Array.isArray(b.env) ? b.env : [];
       let command = Array.isArray(b.command) ? b.command.slice() : [];
       const email = String(b.email || '').trim(), password = String(b.password || '');
+      const deviceName = String(b.deviceName || name).trim();
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(name)) throw new HttpError(400, 'Container name is invalid', { field: 'name' });
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,254}$/.test(image)) throw new HttpError(400, 'Docker image name is invalid', { field: 'image' });
       if (env.length > 64 || env.some((x) => typeof x !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*=.{0,4096}$/.test(x))) throw new HttpError(400, 'Environment entries must be KEY=VALUE');
       if (command.length > 64 || command.some((x) => typeof x !== 'string' || x.length > 4096 || /[\0\r\n]/.test(x))) throw new HttpError(400, 'Command must be a JSON array of arguments');
       if (/honeygain/i.test(image)) {
         if (!email || !password || /[\0\r\n]/.test(email + password)) throw new HttpError(400, 'Honeygain image requires an email and password');
-        command = ['-tou-accept', '-email', email, '-pass', password].concat(command);
+        command = buildHoneygainCommand({ email, password, deviceName, command });
       }
       const args = ['run', '-d', '--name', name, '--network', p.networkName, '--restart', 'unless-stopped',
         '--label', 'com.vps.wgui.routing-profile=' + p.id, '--label', 'com.vps.wgui.routing-name=' + p.name];
@@ -705,5 +779,6 @@ function registerHoneyRoutingRoutes(router, deps) {
   router.post('/api/honey-routing/profiles/:id/check-ip', (ctx) => manager.checkIp(ctx.params.id));
   router.get('/api/honey-routing/profiles/:id/containers', (ctx) => manager.containers(ctx.params.id));
   router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
+  router.post('/api/honey-routing/profiles/:id/containers/:containerId/action', (ctx) => manager.containerAction(ctx.params.id, ctx.params.containerId, String(ctx.body.action || '')));
 }
-module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy };
+module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand };
