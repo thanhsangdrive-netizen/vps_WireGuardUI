@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand, validateRestartPolicy } = require('../server/honey-routing');
+const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand, validateHoneygainDeviceName, formatHoneygainDiagnostics, validateRestartPolicy } = require('../server/honey-routing');
 
 test('Docker restart policy defaults to unless-stopped and accepts supported values', () => {
   assert.equal(validateRestartPolicy(undefined), 'unless-stopped');
@@ -94,4 +94,35 @@ test('Honeygain command includes device name and required authentication argumen
 test('Honeygain command rejects missing device name and reserved argument overrides', () => {
   assert.throws(() => buildHoneygainCommand({ email: 'u@example.com', password: 'secret', deviceName: '' }), /device name is required/);
   assert.throws(() => buildHoneygainCommand({ email: 'u@example.com', password: 'secret', deviceName: 'r1', command: ['-pass', 'other'] }), /Do not override/);
+});
+
+test('Honeygain device name validation accepts safe unique-style names and rejects invalid characters', () => {
+  assert.equal(validateHoneygainDeviceName('honeyr1test2'), 'honeyr1test2');
+  assert.equal(validateHoneygainDeviceName('honey-r1-test'), 'honey-r1-test');
+  assert.throws(() => validateHoneygainDeviceName(''), /device name must start/);
+  assert.throws(() => validateHoneygainDeviceName('honey r1'), /device name must start/);
+  assert.throws(() => validateHoneygainDeviceName('../honey'), /device name must start/);
+  assert.throws(() => validateHoneygainDeviceName('x'.repeat(65)), /device name must start/);
+});
+
+test('Honeygain diagnostics include exit/restart state and logs without exposing command credentials', () => {
+  const output = formatHoneygainDiagnostics({
+    Name: '/honey-r1',
+    State: { Status: 'exited', Running: false, ExitCode: 1, Error: '', FinishedAt: '2026-12-07T00:00:00Z' },
+    RestartCount: 3,
+    HostConfig: { RestartPolicy: { Name: 'no' } },
+    Config: { Cmd: ['-email', 'user@example.com', '-pass', 'do-not-show'] },
+  }, 'Error processing authorisation (not_valid_uid)');
+  assert.match(output, /Container: honey-r1/);
+  assert.match(output, /Status: exited/);
+  assert.match(output, /Exit code: 1/);
+  assert.match(output, /Restart count: 3/);
+  assert.match(output, /Restart policy: no/);
+  assert.match(output, /not_valid_uid/);
+  assert.doesNotMatch(output, /do-not-show/);
+});
+
+test('Honeygain restart policy defaults to no while other images keep unless-stopped', () => {
+  assert.equal(validateRestartPolicy(undefined), 'unless-stopped');
+  assert.equal(validateRestartPolicy('no'), 'no');
 });
