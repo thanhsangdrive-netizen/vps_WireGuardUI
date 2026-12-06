@@ -102,5 +102,16 @@ export default {
   'Honey router WireGuard QR': 'Mã QR WireGuard của router Honey',
   'Router WireGuard configuration': 'Cấu hình WireGuard router',
   'Completed with no output.': 'Đã hoàn tất, không có nội dung đầu ra.',
-  'Before setup: set Table=off on the WireGuard interface and ensure its router peer AllowedIPs includes 0.0.0.0/0. This keeps wg-quick from changing the main routing table.': 'Trước khi thiết lập: đặt Table=off trên interface WireGuard và bảo đảm AllowedIPs của peer router có 0.0.0.0/0. Cấu hình này ngăn wg-quick thay đổi bảng định tuyến main.',
+  'Before setup: set Table=off on the WireGuard interface and ensure its router peer AllowedIPs includes 0.0.0.0/0. This keeps wg-quick from changing the main routing table.': 'Trước khi thiết lập: đặt Table=off trên interface WireGuard và bảo đảm AllowedIPs của peer router có 0.0.0.0/0. Cấu hình này ngăn wg-quick thay đổi bảng định tuyến main.',,
+
+  'Honeygain device name': 'Tên thiết bị Honeygain',
+  'Honeygain arguments are generated automatically, including -tou-accept, -email, -pass and -device. Docker administrators can inspect command arguments and credentials; use only on a trusted VPS.': 'Các tham số Honeygain được tạo tự động, gồm -tou-accept, -email, -pass và -device. Quản trị viên Docker có thể xem tham số lệnh và thông tin đăng nhập; chỉ sử dụng trên VPS đáng tin cậy.',
+  'Start': 'Chạy',
+  'Stop': 'Dừng',
+  'Restart': 'Khởi động lại',
+  'Logs': 'Nhật ký',
+  'Remove': 'Xóa',
+  'Remove this Docker container?': 'Bạn có chắc muốn xóa container Docker này không?',
+  'No log output.': 'Không có nội dung nhật ký.',
+  'Container action completed: {action}': 'Đã thực hiện thao tác container: {action}',
 };
