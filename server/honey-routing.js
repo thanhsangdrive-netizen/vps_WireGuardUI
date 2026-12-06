@@ -73,21 +73,43 @@ function parseAllowedIpTokens(value) {
   return String(value || '').split(/[ ,\t\r\n]+/).map((x) => x.trim()).filter(Boolean);
 }
 
+function validateHoneygainDeviceName(value) {
+  const device = String(value || '').trim();
+  if (!device || device.length > 64 || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(device)) {
+    throw new HttpError(400, 'Honeygain device name must start with a letter or number and contain only letters, numbers, dot, underscore or hyphen (max 64 characters)', { field: 'deviceName' });
+  }
+  return device;
+}
+
 function buildHoneygainCommand({ email, password, deviceName, command = [] }) {
   const accountEmail = String(email || '').trim();
   const accountPassword = String(password || '');
-  const device = String(deviceName || '').trim();
+  const device = validateHoneygainDeviceName(deviceName);
   if (!accountEmail || !accountPassword || /[\0\r\n]/.test(accountEmail + accountPassword)) {
     throw new HttpError(400, 'Honeygain image requires a valid email and password');
-  }
-  if (!device || device.length > 64 || /[\0\r\n]/.test(device)) {
-    throw new HttpError(400, 'Honeygain device name is required (max 64 characters)', { field: 'deviceName' });
   }
   const extra = Array.isArray(command) ? command : [];
   if (extra.some((arg) => /^-(?:tou-accept|email|pass|device)$/.test(String(arg)))) {
     throw new HttpError(400, 'Do not override Honeygain authentication or device arguments in extra command arguments');
   }
   return ['-tou-accept', '-email', accountEmail, '-pass', accountPassword, '-device', device].concat(extra);
+}
+
+function formatHoneygainDiagnostics(info, logs, logError = '') {
+  const state = info && info.State || {};
+  const policy = info && info.HostConfig && info.HostConfig.RestartPolicy || {};
+  const lines = [
+    'Container: ' + String(info && info.Name || '').replace(/^\\//, ''),
+    'Status: ' + String(state.Status || 'unknown'),
+    'Running: ' + String(!!state.Running),
+    'Exit code: ' + String(state.ExitCode ?? 'unknown'),
+    'Restart count: ' + String(info && info.RestartCount ?? 0),
+    'Restart policy: ' + String(policy.Name || 'unknown'),
+  ];
+  if (state.Error) lines.push('Docker state error: ' + state.Error);
+  if (state.FinishedAt && state.FinishedAt !== '0001-01-01T00:00:00Z') lines.push('Finished: ' + state.FinishedAt);
+  lines.push('', '--- Honeygain logs (last 200 lines) ---', logs || (logError ? 'Could not read logs: ' + logError : '(no log output)'));
+  return lines.join('\n');
 }
 
 function mergeAllowedIpList(value, cidr) {
@@ -536,8 +558,16 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
         throw new HttpError(403, 'Container does not belong to this routing profile/network');
       }
       if (action === 'logs') {
-        const output = await docker(['logs', '--tail', '200', target], 30000);
-        return { action, output };
+        // Return container state even when the process has exited and logs are empty.
+        // Keep credentials out of diagnostics: only selected state fields and log text are returned.
+        const rawInfo = await docker(['inspect', target], 30000);
+        let info;
+        try { info = JSON.parse(rawInfo)[0]; }
+        catch { throw new HttpError(502, 'Docker returned invalid container inspect data'); }
+        let output = '', logError = '';
+        try { output = await docker(['logs', '--tail', '200', '--timestamps', target], 30000); }
+        catch (err) { logError = err.message; }
+        return { action, output: formatHoneygainDiagnostics(info, output, logError) };
       }
       if (action === 'remove') {
         await docker(['rm', '-f', target], 120000);
@@ -556,12 +586,15 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       let command = Array.isArray(b.command) ? b.command.slice() : [];
       const email = String(b.email || '').trim(), password = String(b.password || '');
       const deviceName = String(b.deviceName || name).trim();
-      const restartPolicy = validateRestartPolicy(b.restartPolicy);
+      const isHoneygainImage = /honeygain/i.test(image);
+      // Avoid an auth-error restart loop on first setup. Users can switch to
+      // unless-stopped after confirming Honeygain authorisation and connection.
+      const restartPolicy = validateRestartPolicy(b.restartPolicy || (isHoneygainImage ? 'no' : 'unless-stopped'));
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(name)) throw new HttpError(400, 'Container name is invalid', { field: 'name' });
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,254}$/.test(image)) throw new HttpError(400, 'Docker image name is invalid', { field: 'image' });
       if (env.length > 64 || env.some((x) => typeof x !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*=.{0,4096}$/.test(x))) throw new HttpError(400, 'Environment entries must be KEY=VALUE');
       if (command.length > 64 || command.some((x) => typeof x !== 'string' || x.length > 4096 || /[\0\r\n]/.test(x))) throw new HttpError(400, 'Command must be a JSON array of arguments');
-      if (/honeygain/i.test(image)) {
+      if (isHoneygainImage) {
         if (!email || !password || /[\0\r\n]/.test(email + password)) throw new HttpError(400, 'Honeygain image requires an email and password');
         command = buildHoneygainCommand({ email, password, deviceName, command });
       }
@@ -790,4 +823,4 @@ function registerHoneyRoutingRoutes(router, deps) {
   router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
   router.post('/api/honey-routing/profiles/:id/containers/:containerId/action', (ctx) => manager.containerAction(ctx.params.id, ctx.params.containerId, String(ctx.body.action || '')));
 }
-module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand, validateRestartPolicy };
+module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand, validateHoneygainDeviceName, formatHoneygainDiagnostics, validateRestartPolicy };
