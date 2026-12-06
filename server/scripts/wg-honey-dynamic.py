@@ -158,6 +158,53 @@ def router_info(path):
             'docker_priority': docker_priority, 'tunnel_priority': tunnel_priority}
 
 
+def load_ui_routing_profile(info, data_dir=None):
+    """Return the persisted UI-owned Docker routing profile for this tunnel, if any.
+
+    The UI profile is authoritative for Docker network names, bridge names and
+    policy tables. The dynamic watchdog must not infer or recreate a second
+    Docker routing layout from the wg-honey-rN interface name.
+    """
+    base = Path(data_dir or os.environ.get('WGUI_DATA_DIR', '/var/lib/wireguard-ui'))
+    profile_file = base / 'honey-routing.json'
+    if not profile_file.exists():
+        return None
+    try:
+        profiles = json.loads(profile_file.read_text(encoding='utf-8'))
+    except Exception as exc:
+        raise ValueError(f'Không đọc được UI Honey routing profile {profile_file}: {exc}')
+    if not isinstance(profiles, list):
+        raise ValueError(f'{profile_file}: dữ liệu profile phải là một danh sách')
+    matches = [p for p in profiles if isinstance(p, dict) and p.get('interfaceName') == info['iface']]
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise ValueError(f'{profile_file}: có nhiều Docker routing profile cho {info["iface"]}')
+    profile = matches[0]
+    subnet = str(profile.get('subnet') or '')
+    try:
+        import ipaddress
+        network = ipaddress.ip_network(subnet, strict=True)
+        if network.version != 4 or network.prefixlen < 16 or network.prefixlen > 29:
+            raise ValueError('subnet phải là IPv4 CIDR /16 đến /29')
+    except Exception as exc:
+        raise ValueError(f'{profile_file}: subnet UI profile không hợp lệ: {exc}')
+    bridge = str(profile.get('bridgeName') or '')
+    network_name = str(profile.get('networkName') or '')
+    if not re.fullmatch(r'[a-zA-Z0-9_.-]{1,15}', bridge):
+        raise ValueError(f'{profile_file}: bridgeName UI profile không hợp lệ')
+    if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}', network_name):
+        raise ValueError(f'{profile_file}: networkName UI profile không hợp lệ')
+    try:
+        table = int(profile.get('table'))
+        priority = int(profile.get('priority'))
+    except (TypeError, ValueError):
+        raise ValueError(f'{profile_file}: table/priority UI profile không hợp lệ')
+    if not 1 <= table <= 32766 or not 1 <= priority <= 32764:
+        raise ValueError(f'{profile_file}: table/priority UI profile nằm ngoài giới hạn')
+    return profile
+
+
 def config_paths():
     return sorted(p for p in ROOT.glob('wg-honey-r*.conf')
                   if re.fullmatch(r'wg-honey-r[0-9]+\.conf', p.name))
@@ -305,6 +352,11 @@ def strip_existing_honey_hooks(command, key, info):
 
 def normalize_new(path, force=False):
     info = router_info(path)
+    ui_profile = load_ui_routing_profile(info)
+    if ui_profile:
+        if force:
+            raise RuntimeError(f'{path.name}: Docker routing đang do WireGuard UI quản lý; Dynamic Watchdog không được ghi đè cấu hình này')
+        return False
     if not force and info['n'] < 6 and '# WGUI-Honey-managed' not in path.read_text(encoding='utf-8'):
         return False
     data = parse_config(path)
@@ -709,6 +761,20 @@ def preflight_one(path):
     # 0.0.0.0/0 belongs on the client and is not required in this server config.
     errors.extend(config_collisions(path, info))
 
+    # A persisted UI profile owns Docker routing for this tunnel. In that mode,
+    # the watchdog restores only the server-side tunnel route/firewall below;
+    # it must not demand the legacy PostUp/PostDown Docker table hooks.
+    try:
+        ui_profile = load_ui_routing_profile(info)
+    except Exception as exc:
+        errors.append(f'{path.name}: không xác định được routing owner: {exc}')
+        return errors
+    if ui_profile:
+        for key in ('PostUp', 'PostDown'):
+            if not data['hooks'][key]:
+                errors.append(f'{path.name}: thiếu {key} hook do cấu hình WireGuard UI quản lý')
+        return errors
+
     for key in ('PostUp', 'PostDown'):
         cmds = data['hooks'][key]
         if not cmds:
@@ -776,6 +842,9 @@ def fix_and_start(iface):
     info = router_info(path)
     if info['n'] > 250:
         raise RuntimeError('Router number vượt giới hạn')
+    if load_ui_routing_profile(info):
+        print('FIX BLOCKED: profile Docker này do WireGuard UI quản lý; không tự chuẩn hóa/restart tunnel từ Dynamic Watchdog.')
+        return 1
 
     unit = f'wg-quick@{iface}.service'
     print(f'=== 1/4 CHECK TRƯỚC: {iface} ===')
@@ -974,7 +1043,18 @@ def watchdog(dry=False):
                     ensure_server_side(info)
                 except Exception as exc:
                     print(f'CRITICAL: {iface} server-side route/firewall chưa thể phục hồi: {exc}')
-                # Legacy routers keep their existing routing scripts. New routers get a generated service.
+                ui_profile = load_ui_routing_profile(info)
+                if ui_profile:
+                    print(
+                        f'ROUTING OWNER: {iface} Docker profile "{ui_profile.get("name", ui_profile.get("networkName"))}" '
+                        f'do WireGuard UI quản lý (network={ui_profile["networkName"]}, '
+                        f'bridge={ui_profile["bridgeName"]}, table={ui_profile["table"]}); '
+                        'bỏ qua legacy/dynamic Docker routing service.'
+                    )
+                    continue
+                # Only tunnels without a persisted UI profile use the legacy
+                # dynamic Docker routing manager. UI-owned profiles are restored
+                # by the WireGuard UI app and never get a second table/service.
                 if info['n'] >= 6:
                     start_or_repair_route_service(info, allow_generate=True)
                 else:
@@ -991,6 +1071,9 @@ def fix_config_only(iface):
     path = ROOT / (iface + '.conf')
     if not path.is_file():
         raise RuntimeError(f'Không tìm thấy cấu hình {path}')
+    if load_ui_routing_profile(router_info(path)):
+        print('FIX BLOCKED: profile Docker này do WireGuard UI quản lý; dùng UI để sửa/khôi phục routing, không ghi đè wg config.')
+        return 1
     errors_before = preflight_one(path)
     print(f'=== CHECK: {iface} ===')
     if errors_before:
