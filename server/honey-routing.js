@@ -491,6 +491,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     async checkIp(id) {
       const p = getProfile(id);
       if (!p.configured) throw new HttpError(409, 'Run Setup Firewall/Routing before checking the profile public IP');
+      await assertProfileReady(p);
       if (!fs.existsSync('/sys/class/net/' + p.interfaceName)) throw new HttpError(409, 'WireGuard interface ' + p.interfaceName + ' is not present');
       const routes = await run('ip', ['-4', 'route', 'show', 'table', String(p.table)]).catch(() => '');
       if (!routes.split('\n').some((line) => new RegExp('^default\\s+dev\\s+' + p.interfaceName + '(?:\\s|$)').test(line.trim()))) {
@@ -514,6 +515,29 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       const p = getProfile(id);
       const raw = await docker(['ps', '-a', '--filter', 'label=com.vps.wgui.routing-profile=' + p.id, '--format', '{{json .}}']);
       return raw ? raw.split('\n').map((line) => JSON.parse(line)) : [];
+    },
+    async containerAction(id, containerId, action) {
+      const p = getProfile(id);
+      const target = String(containerId || '').trim();
+      if (!/^[a-f0-9]{12,64}$/i.test(target)) throw new HttpError(400, 'Invalid Docker container ID');
+      const allowed = new Set(['start', 'stop', 'restart', 'remove', 'logs']);
+      if (!allowed.has(action)) throw new HttpError(400, 'Unsupported container action');
+      const metadata = await docker(['inspect', '--format', '{{index .Config.Labels "com.vps.wgui.routing-profile"}}|{{.HostConfig.NetworkMode}}', target]);
+      const [profileId, networkMode] = metadata.split('|');
+      if (profileId !== p.id || networkMode !== p.networkName) {
+        throw new HttpError(403, 'Container does not belong to this routing profile/network');
+      }
+      if (action === 'logs') {
+        const output = await docker(['logs', '--tail', '200', target], 30000);
+        return { action, output };
+      }
+      if (action === 'remove') {
+        await docker(['rm', '-f', target], 120000);
+      } else {
+        await docker([action, target], 120000);
+      }
+      if (store && store.addEvent) store.addEvent('routing', 'Docker container ' + target + ' action: ' + action + ' (' + p.name + ')');
+      return { ok: true, action, containerId: target };
     },
     async createContainer(id, b) {
       const p = getProfile(id);
@@ -755,5 +779,6 @@ function registerHoneyRoutingRoutes(router, deps) {
   router.post('/api/honey-routing/profiles/:id/check-ip', (ctx) => manager.checkIp(ctx.params.id));
   router.get('/api/honey-routing/profiles/:id/containers', (ctx) => manager.containers(ctx.params.id));
   router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
+  router.post('/api/honey-routing/profiles/:id/containers/:containerId/action', (ctx) => manager.containerAction(ctx.params.id, ctx.params.containerId, String(ctx.body.action || '')));
 }
 module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand };
