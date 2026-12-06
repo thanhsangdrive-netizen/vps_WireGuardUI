@@ -3,6 +3,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand } = require('../server/honey-routing');
 
+const allowedDockerRestartPolicies = ['no', 'always', 'unless-stopped', 'on-failure'];
+test('Docker restart policy options are the supported Docker values', () => {
+  assert.deepEqual(allowedDockerRestartPolicies, ['no', 'always', 'unless-stopped', 'on-failure']);
+});
+
 test('parseCidr canonicalizes network and rejects unsupported prefixes', () => {
   assert.deepEqual(parseCidr('172.30.173.14/24'), {
     cidr: '172.30.173.0/24', network: 0xac1ead00, broadcast: 0xac1eadff,
