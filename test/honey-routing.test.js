@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand, validateHoneygainDeviceName, formatHoneygainDiagnostics, validateRestartPolicy } = require('../server/honey-routing');
+const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand, validateHoneygainDeviceName, formatHoneygainDiagnostics, validateRestartPolicy, resolveContainerRestartPolicy } = require('../server/honey-routing');
 
 test('Docker restart policy defaults to unless-stopped and accepts supported values', () => {
   assert.equal(validateRestartPolicy(undefined), 'unless-stopped');
@@ -92,7 +92,7 @@ test('Honeygain command includes device name and required authentication argumen
 });
 
 test('Honeygain command rejects missing device name and reserved argument overrides', () => {
-  assert.throws(() => buildHoneygainCommand({ email: 'u@example.com', password: 'secret', deviceName: '' }), /device name is required/);
+  assert.throws(() => buildHoneygainCommand({ email: 'u@example.com', password: 'secret', deviceName: '' }), /device name must start/);
   assert.throws(() => buildHoneygainCommand({ email: 'u@example.com', password: 'secret', deviceName: 'r1', command: ['-pass', 'other'] }), /Do not override/);
 });
 
@@ -122,7 +122,9 @@ test('Honeygain diagnostics include exit/restart state and logs without exposing
   assert.doesNotMatch(output, /do-not-show/);
 });
 
-test('Honeygain restart policy defaults to no while other images keep unless-stopped', () => {
-  assert.equal(validateRestartPolicy(undefined), 'unless-stopped');
-  assert.equal(validateRestartPolicy('no'), 'no');
+test('Honeygain containers default to no restart until auth is confirmed; other images keep unless-stopped', () => {
+  assert.equal(resolveContainerRestartPolicy('honeygain/honeygain', undefined), 'no');
+  assert.equal(resolveContainerRestartPolicy('nginx:latest', undefined), 'unless-stopped');
+  assert.equal(resolveContainerRestartPolicy('honeygain/honeygain', 'unless-stopped'), 'unless-stopped');
+  assert.equal(resolveContainerRestartPolicy('honeygain/honeygain', 'no'), 'no');
 });
