@@ -548,6 +548,8 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       let command = Array.isArray(b.command) ? b.command.slice() : [];
       const email = String(b.email || '').trim(), password = String(b.password || '');
       const deviceName = String(b.deviceName || name).trim();
+      const restartPolicy = String(b.restartPolicy || 'unless-stopped').trim();
+      if (!['no', 'always', 'unless-stopped', 'on-failure'].includes(restartPolicy)) throw new HttpError(400, 'Invalid Docker restart policy');
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(name)) throw new HttpError(400, 'Container name is invalid', { field: 'name' });
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,254}$/.test(image)) throw new HttpError(400, 'Docker image name is invalid', { field: 'image' });
       if (env.length > 64 || env.some((x) => typeof x !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*=.{0,4096}$/.test(x))) throw new HttpError(400, 'Environment entries must be KEY=VALUE');
@@ -556,7 +558,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
         if (!email || !password || /[\0\r\n]/.test(email + password)) throw new HttpError(400, 'Honeygain image requires an email and password');
         command = buildHoneygainCommand({ email, password, deviceName, command });
       }
-      const args = ['run', '-d', '--name', name, '--network', p.networkName, '--restart', 'unless-stopped',
+      const args = ['run', '-d', '--name', name, '--network', p.networkName, '--restart', restartPolicy,
         '--label', 'com.vps.wgui.routing-profile=' + p.id, '--label', 'com.vps.wgui.routing-name=' + p.name];
       let envDir = null;
       try {
