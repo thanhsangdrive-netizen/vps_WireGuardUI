@@ -57,7 +57,7 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   const [peerLabel, setPeerLabel] = useState('Honey Router');
   const [createdPeer, setCreatedPeer] = useState<{ iface: string; publicKey: string; address: string; config: string } | null>(null);
   const [selected, setSelected] = useState('');
-  const [container, setContainer] = useState({ name: 'honey-r3', image: 'honeygain/honeygain', email: '', password: '', env: '', command: '[]' });
+  const [container, setContainer] = useState({ name: 'honey-r1', image: 'honeygain/honeygain', email: '', password: '', deviceName: 'honey-r1', env: '', command: '[]' });
   const profiles = data.data?.profiles || [];
   const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
   const containers = useApiQuery<Container[]>(active ? '/api/honey-routing/profiles/' + active.id + '/containers' : null, { enabled: !!active?.configured, refetchInterval: 10000 });
@@ -223,7 +223,7 @@ export default function HoneyRoutingPage({ query }: PageProps) {
       if (!Array.isArray(command) || command.some((x) => typeof x !== 'string')) throw new Error(t('Command must be a JSON array of strings'));
       const env = container.env.split('\n').map((x) => x.trim()).filter(Boolean);
       await post('/api/honey-routing/profiles/' + active.id + '/containers', {
-        name: container.name, image: container.image, email: container.email, password: container.password, env, command,
+        name: container.name, image: container.image, email: container.email, password: container.password, deviceName: container.deviceName, env, command,
       });
       await containers.refetch();
       setContainer({ ...container, password: '' });
@@ -428,9 +428,10 @@ export default function HoneyRoutingPage({ query }: PageProps) {
               {field(t('Docker image'), container.image, (v) => setContainer({ ...container, image: v }))}
               <label className="grid gap-1.5 text-sm"><span className="font-medium">{t('Honeygain email')}</span><Input type="email" autoComplete="username" value={container.email} onChange={(e) => setContainer({ ...container, email: e.target.value })} placeholder={t('Account email')} required={container.image.toLowerCase().includes('honeygain')} /></label>
               <label className="grid gap-1.5 text-sm"><span className="font-medium">{t('Honeygain password')}</span><Input type="password" autoComplete="current-password" value={container.password} onChange={(e) => setContainer({ ...container, password: e.target.value })} placeholder={t('Account password')} required={container.image.toLowerCase().includes('honeygain')} /></label>
+              {container.image.toLowerCase().includes('honeygain') && <label className="grid gap-1.5 text-sm sm:col-span-2"><span className="font-medium">{t('Honeygain device name')}</span><Input value={container.deviceName} onChange={(e) => setContainer({ ...container, deviceName: e.target.value })} placeholder={container.name || 'honeygain-r1'} maxLength={64} required /></label>}
               <label className="grid gap-1.5 text-sm sm:col-span-2"><span className="font-medium">{t('Extra environment variables (one KEY=VALUE per line)')}</span><textarea className="min-h-20 rounded-md border bg-background p-3 font-mono text-xs" value={container.env} onChange={(e) => setContainer({ ...container, env: e.target.value })} placeholder={'OPTION=value'} /></label>
               <label className="grid gap-1.5 text-sm sm:col-span-2"><span className="font-medium">{t('Command arguments (JSON array)')}</span><textarea className="min-h-20 rounded-md border bg-background p-3 font-mono text-xs" value={container.command} onChange={(e) => setContainer({ ...container, command: e.target.value })} /></label>
-              <p className="text-xs text-muted-foreground sm:col-span-2">{t('For Honeygain, email and password are passed to its container command. Docker administrators can inspect container configuration; use this only on a trusted VPS.')}</p>
+              <p className="text-xs text-muted-foreground sm:col-span-2">{t('Honeygain arguments are generated automatically, including -tou-accept, -email, -pass and -device. Docker administrators can inspect command arguments and credentials; use only on a trusted VPS.')}</p>
               <div className="sm:col-span-2"><Button type="submit" loading={busy === 'docker'}><Container />{t('Create Docker')}</Button></div>
             </form>
             <div className="border-t pt-3">
