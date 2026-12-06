@@ -57,6 +57,14 @@ function validateProfile(b) {
   v.subnet = v.subnet.cidr;
   return v;
 }
+function validateRestartPolicy(value) {
+  const policy = String(value || 'unless-stopped').trim();
+  if (!['no', 'always', 'unless-stopped', 'on-failure'].includes(policy)) {
+    throw new HttpError(400, 'Invalid Docker restart policy', { field: 'restartPolicy' });
+  }
+  return policy;
+}
+
 function isDeletableHoneyInterface(name) {
   return /^wg-honey-r[1-9][0-9]{0,2}$/.test(String(name || ''));
 }
@@ -548,8 +556,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       let command = Array.isArray(b.command) ? b.command.slice() : [];
       const email = String(b.email || '').trim(), password = String(b.password || '');
       const deviceName = String(b.deviceName || name).trim();
-      const restartPolicy = String(b.restartPolicy || 'unless-stopped').trim();
-      if (!['no', 'always', 'unless-stopped', 'on-failure'].includes(restartPolicy)) throw new HttpError(400, 'Invalid Docker restart policy');
+      const restartPolicy = validateRestartPolicy(b.restartPolicy);
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(name)) throw new HttpError(400, 'Container name is invalid', { field: 'name' });
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,254}$/.test(image)) throw new HttpError(400, 'Docker image name is invalid', { field: 'image' });
       if (env.length > 64 || env.some((x) => typeof x !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*=.{0,4096}$/.test(x))) throw new HttpError(400, 'Environment entries must be KEY=VALUE');
@@ -783,4 +790,4 @@ function registerHoneyRoutingRoutes(router, deps) {
   router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
   router.post('/api/honey-routing/profiles/:id/containers/:containerId/action', (ctx) => manager.containerAction(ctx.params.id, ctx.params.containerId, String(ctx.body.action || '')));
 }
-module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand };
+module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand, validateRestartPolicy };
