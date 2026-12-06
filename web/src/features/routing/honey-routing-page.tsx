@@ -57,6 +57,7 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   const [peerLabel, setPeerLabel] = useState('Honey Router');
   const [createdPeer, setCreatedPeer] = useState<{ iface: string; publicKey: string; address: string; config: string } | null>(null);
   const [selected, setSelected] = useState('');
+  const [containerOutput, setContainerOutput] = useState('');
   const [container, setContainer] = useState({ name: 'honey-r1', image: 'honeygain/honeygain', email: '', password: '', deviceName: 'honey-r1', env: '', command: '[]' });
   const profiles = data.data?.profiles || [];
   const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
@@ -210,6 +211,21 @@ export default function HoneyRoutingPage({ query }: PageProps) {
       setSelected(p.id);
       await refreshAll();
       notify.success(t('Firewall and routing setup completed'));
+    } catch (err) { notify.error(err); }
+    finally { setBusy(null); }
+  };
+  const containerAction = async (c: Container, action: 'start' | 'stop' | 'restart' | 'remove' | 'logs') => {
+    if (!active || !c.ID) return;
+    if (action === 'remove' && !window.confirm(t('Remove this Docker container?'))) return;
+    setBusy('container-' + c.ID + ':' + action);
+    try {
+      const result = await post<{ output?: string }>('/api/honey-routing/profiles/' + active.id + '/containers/' + c.ID + '/action', { action });
+      if (action === 'logs') setContainerOutput((c.Names || c.ID) + '\\n' + (result.output || t('No log output.')));
+      else {
+        setContainerOutput('');
+        notify.success(t('Container action completed: {action}', { action }));
+      }
+      await containers.refetch();
     } catch (err) { notify.error(err); }
     finally { setBusy(null); }
   };
@@ -436,7 +452,17 @@ export default function HoneyRoutingPage({ query }: PageProps) {
             </form>
             <div className="border-t pt-3">
               <div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-semibold">{t('Containers on this routing profile')}</h3><Button size="sm" variant="ghost" onClick={() => containers.refetch()}><RefreshCw className="size-3.5" />{t('Refresh')}</Button></div>
-              {containers.data?.length ? <div className="grid gap-2">{containers.data.map((c) => <div key={c.ID || c.Names} className="flex flex-wrap justify-between gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs"><span className="font-medium">{c.Names}</span><span className="text-muted-foreground">{c.Image} · {c.Status}</span></div>)}</div> : <p className="text-xs text-muted-foreground">{t('No containers created from this profile yet.')}</p>}
+              {containers.data?.length ? <div className="grid gap-2">{containers.data.map((c) => <div key={c.ID || c.Names} className="grid gap-2 rounded-md bg-muted/40 px-3 py-2 text-xs">
+                <div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{c.Names}</span><span className="text-muted-foreground">{c.Image} · {c.Status}</span></div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Button size="sm" variant="outline" disabled={!!busy} loading={busy === 'container-' + c.ID + ':start'} onClick={() => containerAction(c, 'start')}>{t('Start')}</Button>
+                  <Button size="sm" variant="outline" disabled={!!busy} loading={busy === 'container-' + c.ID + ':stop'} onClick={() => containerAction(c, 'stop')}>{t('Stop')}</Button>
+                  <Button size="sm" variant="outline" disabled={!!busy} loading={busy === 'container-' + c.ID + ':restart'} onClick={() => containerAction(c, 'restart')}>{t('Restart')}</Button>
+                  <Button size="sm" variant="outline" disabled={!!busy} loading={busy === 'container-' + c.ID + ':logs'} onClick={() => containerAction(c, 'logs')}>{t('Logs')}</Button>
+                  <Button size="sm" variant="destructive" disabled={!!busy} loading={busy === 'container-' + c.ID + ':remove'} onClick={() => containerAction(c, 'remove')}><Trash2 className="size-3" />{t('Remove')}</Button>
+                </div>
+              </div>)}</div> : <p className="text-xs text-muted-foreground">{t('No containers created from this profile yet.')}</p>}
+              {containerOutput && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 text-xs">{containerOutput}</pre>}
             </div>
           </>
         )}
