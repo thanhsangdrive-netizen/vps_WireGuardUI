@@ -99,11 +99,11 @@ function formatHoneygainDiagnostics(info, logs, logError = '') {
   const state = info && info.State || {};
   const policy = info && info.HostConfig && info.HostConfig.RestartPolicy || {};
   const lines = [
-    'Container: ' + String(info && info.Name || '').replace(/^\\//, ''),
+    'Container: ' + String(info && info.Name || '').replace(/^\//, ''),
     'Status: ' + String(state.Status || 'unknown'),
     'Running: ' + String(!!state.Running),
     'Exit code: ' + String(state.ExitCode ?? 'unknown'),
-    'Restart count: ' + String(info && info.RestartCount ?? 0),
+    'Restart count: ' + String((info && info.RestartCount) ?? 0),
     'Restart policy: ' + String(policy.Name || 'unknown'),
   ];
   if (state.Error) lines.push('Docker state error: ' + state.Error);
