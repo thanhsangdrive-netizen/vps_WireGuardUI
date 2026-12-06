@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy } = require('../server/honey-routing');
+const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand } = require('../server/honey-routing');
 
 test('parseCidr canonicalizes network and rejects unsupported prefixes', () => {
   assert.deepEqual(parseCidr('172.30.173.14/24'), {
@@ -77,4 +77,15 @@ test('routing health requires interface, Docker network, policy routes, guard an
   assert.equal(isProfileRoutingHealthy(profile, { ...healthy, firewallHealthy: false }), false);
   assert.equal(isProfileRoutingHealthy(profile, { ...healthy, rules: '18342: from 172.30.171.0/24 lookup 20171' }), false);
   assert.equal(isProfileRoutingHealthy(profile, { ...healthy, routes: 'default dev eth0' }), false);
+});
+
+test('Honeygain command includes device name and required authentication arguments', () => {
+  assert.deepEqual(buildHoneygainCommand({
+    email: 'user@example.com', password: 'secret', deviceName: 'honey-r1', command: ['-some-option'],
+  }), ['-tou-accept', '-email', 'user@example.com', '-pass', 'secret', '-device', 'honey-r1', '-some-option']);
+});
+
+test('Honeygain command rejects missing device name and reserved argument overrides', () => {
+  assert.throws(() => buildHoneygainCommand({ email: 'u@example.com', password: 'secret', deviceName: '' }), /device name is required/);
+  assert.throws(() => buildHoneygainCommand({ email: 'u@example.com', password: 'secret', deviceName: 'r1', command: ['-pass', 'other'] }), /Do not override/);
 });
