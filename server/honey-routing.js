@@ -65,6 +65,10 @@ function validateRestartPolicy(value) {
   return policy;
 }
 
+function resolveContainerRestartPolicy(image, requestedPolicy) {
+  return validateRestartPolicy(requestedPolicy || (/honeygain/i.test(String(image || '')) ? 'no' : 'unless-stopped'));
+}
+
 function isDeletableHoneyInterface(name) {
   return /^wg-honey-r[1-9][0-9]{0,2}$/.test(String(name || ''));
 }
@@ -589,7 +593,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       const isHoneygainImage = /honeygain/i.test(image);
       // Avoid an auth-error restart loop on first setup. Users can switch to
       // unless-stopped after confirming Honeygain authorisation and connection.
-      const restartPolicy = validateRestartPolicy(b.restartPolicy || (isHoneygainImage ? 'no' : 'unless-stopped'));
+      const restartPolicy = resolveContainerRestartPolicy(image, b.restartPolicy);
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/.test(name)) throw new HttpError(400, 'Container name is invalid', { field: 'name' });
       if (!/^[a-zA-Z0-9][a-zA-Z0-9_./:@-]{0,254}$/.test(image)) throw new HttpError(400, 'Docker image name is invalid', { field: 'image' });
       if (env.length > 64 || env.some((x) => typeof x !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*=.{0,4096}$/.test(x))) throw new HttpError(400, 'Environment entries must be KEY=VALUE');
@@ -823,4 +827,4 @@ function registerHoneyRoutingRoutes(router, deps) {
   router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
   router.post('/api/honey-routing/profiles/:id/containers/:containerId/action', (ctx) => manager.containerAction(ctx.params.id, ctx.params.containerId, String(ctx.body.action || '')));
 }
-module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand, validateHoneygainDeviceName, formatHoneygainDiagnostics, validateRestartPolicy };
+module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand, validateHoneygainDeviceName, formatHoneygainDiagnostics, validateRestartPolicy, resolveContainerRestartPolicy };
