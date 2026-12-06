@@ -1,11 +1,12 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand } = require('../server/honey-routing');
+const { parseCidr, validateProfile, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand, validateRestartPolicy } = require('../server/honey-routing');
 
-const allowedDockerRestartPolicies = ['no', 'always', 'unless-stopped', 'on-failure'];
-test('Docker restart policy options are the supported Docker values', () => {
-  assert.deepEqual(allowedDockerRestartPolicies, ['no', 'always', 'unless-stopped', 'on-failure']);
+test('Docker restart policy defaults to unless-stopped and accepts supported values', () => {
+  assert.equal(validateRestartPolicy(undefined), 'unless-stopped');
+  for (const value of ['no', 'always', 'unless-stopped', 'on-failure']) assert.equal(validateRestartPolicy(value), value);
+  assert.throws(() => validateRestartPolicy('untrusted-command'), /Invalid Docker restart policy/);
 });
 
 test('parseCidr canonicalizes network and rejects unsupported prefixes', () => {
