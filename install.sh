@@ -147,6 +147,9 @@ if [[ "$ACTION" == "uninstall" ]]; then
   trap - ERR
   set +e
   step "Removing WireGuard UI"
+  if [[ -x /usr/local/sbin/wg-honey-migrate-legacy ]]; then
+    WGUI_DATA_DIR="$DATA_DIR" /usr/local/sbin/wg-honey-migrate-legacy || warn "Legacy Honey service cleanup reported a problem."
+  fi
   systemctl disable --now wireguard-ui.service 2>/dev/null || true
   systemctl disable --now wgui-honey-routing-guard.service 2>/dev/null || true
   systemctl disable --now wg-honey-dynamic-watchdog.timer 2>/dev/null || true
@@ -192,7 +195,7 @@ if [[ "$ACTION" == "uninstall" ]]; then
       if [[ $PURGE -eq 1 ]]; then userdel caddy 2>/dev/null; rm -rf /var/lib/caddy; fi
     fi
   fi
-  rm -f "$UNIT_FILE" "$GUARD_UNIT" "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER" "$DOCKER_DROPIN" /etc/sysctl.d/99-wireguard-ui.conf
+  rm -f "$UNIT_FILE" "$GUARD_UNIT" "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER" "$DOCKER_DROPIN" /etc/sysctl.d/99-wireguard-ui.conf /usr/local/sbin/wg-honey-migrate-legacy
   rm -rf "$INSTALL_DIR"
   systemctl daemon-reload
   if [[ $PURGE -eq 1 ]]; then
@@ -497,6 +500,24 @@ if [[ -f "$DYNAMIC_SRC" ]]; then
   else
     warn "python3 is missing; Honey dynamic watchdog and preflight cannot run."
   fi
+
+  # Migrate only the obsolete duplicate watchdog and old R1/R2/R5 Docker
+  # routing services. The helper backs up every removed unit/script and does
+  # not touch WireGuard interfaces, Docker networks, routes or firewall rules.
+  MIGRATOR_SRC="$INSTALL_DIR/app/server/scripts/wg-honey-migrate-legacy.sh"
+  MIGRATOR_DST="/usr/local/sbin/wg-honey-migrate-legacy"
+  if [[ -f "$MIGRATOR_SRC" ]]; then
+    if [[ -f "$MIGRATOR_DST" ]] && ! cmp -s "$MIGRATOR_SRC" "$MIGRATOR_DST"; then
+      cp -a "$MIGRATOR_DST" "$MIGRATOR_DST.bak-$(date +%Y%m%d-%H%M%S)"
+      chmod 700 "$MIGRATOR_DST.bak-"* 2>/dev/null || true
+    fi
+    install -o root -g root -m 750 "$MIGRATOR_SRC" "$MIGRATOR_DST"
+    bash -n "$MIGRATOR_DST" || die "Legacy Honey service migration script failed syntax validation."
+    WGUI_DATA_DIR="$DATA_DIR" "$MIGRATOR_DST" || die "Could not safely remove the obsolete Honey services."
+    ok "Legacy Honey watchdog/routing services migrated; backups retained under $DATA_DIR"
+  else
+    warn "Legacy Honey service migration helper is missing from this app build."
+  fi
 fi
 
 # Install a persistent watchdog timer for the managed Honey dynamic script.
@@ -510,6 +531,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+EnvironmentFile=-$ENV_FILE
 ExecStart=/usr/bin/python3 $DYNAMIC_DST watchdog
 User=root
 Group=root
