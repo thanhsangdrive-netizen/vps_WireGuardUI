@@ -9,6 +9,7 @@ import { Page, PageHeader, ErrorState } from '@/components/common';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ContainerLogsViewer } from '@/components/docker/container-logs-viewer';
 
 type Iface = { id?: number; iface: string; address?: string; up?: boolean };
 type Profile = {
@@ -58,6 +59,9 @@ export default function HoneyRoutingPage({ query }: PageProps) {
   const [createdPeer, setCreatedPeer] = useState<{ iface: string; publicKey: string; address: string; config: string } | null>(null);
   const [selected, setSelected] = useState('');
   const [containerOutput, setContainerOutput] = useState('');
+  const [containerLogTarget, setContainerLogTarget] = useState<Container | null>(null);
+  const [containerLogError, setContainerLogError] = useState<string | null>(null);
+  const [containerLogLoading, setContainerLogLoading] = useState(false);
   const [container, setContainer] = useState({ name: 'honey-r1', image: 'honeygain/honeygain', email: '', password: '', deviceName: 'honeyr1test2', restartPolicy: 'no', env: '', command: '[]' });
   const profiles = data.data?.profiles || [];
   const active = profiles.find((p) => p.id === selected && p.configured) || profiles.find((p) => p.configured);
@@ -214,17 +218,39 @@ export default function HoneyRoutingPage({ query }: PageProps) {
     } catch (err) { notify.error(err); }
     finally { setBusy(null); }
   };
+  const refreshContainerLogs = async () => {
+    if (!active || !containerLogTarget?.ID) return;
+    setContainerLogLoading(true);
+    setContainerLogError(null);
+    try {
+      const result = await post<{ output?: string }>('/api/honey-routing/profiles/' + active.id + '/containers/' + containerLogTarget.ID + '/action', { action: 'logs' });
+      setContainerOutput(result.output || '');
+    } catch (err) {
+      setContainerLogError(err instanceof Error ? err.message : String(err));
+    } finally { setContainerLogLoading(false); }
+  };
   const containerAction = async (c: Container, action: 'start' | 'stop' | 'restart' | 'remove' | 'logs') => {
     if (!active || !c.ID) return;
     if (action === 'remove' && !window.confirm(t('Remove this Docker container?'))) return;
+    if (action === 'logs') {
+      setContainerLogTarget(c);
+      setContainerOutput('');
+      setContainerLogError(null);
+      setContainerLogLoading(true);
+      setBusy('container-' + c.ID + ':' + action);
+      try {
+        const result = await post<{ output?: string }>('/api/honey-routing/profiles/' + active.id + '/containers/' + c.ID + '/action', { action });
+        setContainerOutput(result.output || '');
+      } catch (err) { setContainerLogError(err instanceof Error ? err.message : String(err)); }
+      finally { setContainerLogLoading(false); setBusy(null); }
+      return;
+    }
     setBusy('container-' + c.ID + ':' + action);
     try {
-      const result = await post<{ output?: string }>('/api/honey-routing/profiles/' + active.id + '/containers/' + c.ID + '/action', { action });
-      if (action === 'logs') setContainerOutput((c.Names || c.ID) + '\\n' + (result.output || t('No log output.')));
-      else {
-        setContainerOutput('');
-        notify.success(t('Container action completed: {action}', { action }));
-      }
+      await post('/api/honey-routing/profiles/' + active.id + '/containers/' + c.ID + '/action', { action });
+      setContainerOutput('');
+      setContainerLogTarget(null);
+      notify.success(t('Container action completed: {action}', { action }));
       await containers.refetch();
     } catch (err) { notify.error(err); }
     finally { setBusy(null); }
@@ -463,7 +489,16 @@ export default function HoneyRoutingPage({ query }: PageProps) {
                   <Button size="sm" variant="destructive" disabled={!!busy} loading={busy === 'container-' + c.ID + ':remove'} onClick={() => containerAction(c, 'remove')}><Trash2 className="size-3" />{t('Remove')}</Button>
                 </div>
               </div>)}</div> : <p className="text-xs text-muted-foreground">{t('No containers created from this profile yet.')}</p>}
-              {containerOutput && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 text-xs">{containerOutput}</pre>}
+              {containerLogTarget && <div className="mt-3 rounded-md border p-3">
+                <ContainerLogsViewer
+                  title={t('Container logs') + ' · ' + (containerLogTarget.Names || containerLogTarget.ID || '')}
+                  description={t('Latest 200 lines with container diagnostics.')}
+                  content={containerOutput}
+                  loading={containerLogLoading}
+                  error={containerLogError}
+                  onRefresh={refreshContainerLogs}
+                />
+              </div>}
             </div>
           </>
         )}

@@ -10,6 +10,7 @@ import { get, post } from '@/lib/api';
 import { notify } from '@/lib/notify';
 import { fmtBytes, fmtNum } from '@/lib/format';
 import { Page, PageHeader, ErrorState, PageLoading, StatCard } from '@/components/common';
+import { ContainerLogsViewer } from '@/components/docker/container-logs-viewer';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -67,7 +68,7 @@ export default function DockerPage(_props: PageProps) {
   const networksQ = useApiQuery<{ networks: NetworkRow[] }>('/api/docker/networks', { enabled: tab === 'networks', refetchInterval: 30000 });
   const volumesQ = useApiQuery<{ volumes: VolumeRow[] }>('/api/docker/volumes', { enabled: tab === 'volumes', refetchInterval: 30000 });
   const composeQ = useApiQuery<{ available: boolean; projects: ComposeProject[]; error?: string }>('/api/docker/compose', { enabled: tab === 'projects', refetchInterval: 30000 });
-  const logsQ = useApiQuery<{ logs: string; tail: number }>(logTarget ? `/api/docker/containers/${encodeURIComponent(logTarget.id)}/logs?tail=500` : null, { enabled: !!logTarget, refetchInterval: 5000 });
+  const logsQ = useApiQuery<{ logs: string; tail: number }>(logTarget ? `/api/docker/containers/${encodeURIComponent(logTarget.id)}/logs?tail=500` : null, { enabled: !!logTarget });
   const detailQ = useApiQuery<Detail>(detailTarget ? `/api/docker/containers/${encodeURIComponent(detailTarget.id)}/inspect` : null, { enabled: !!detailTarget });
 
   const rows = containersQ.data?.containers || [];
@@ -319,10 +320,15 @@ export default function DockerPage(_props: PageProps) {
 
       <Dialog open={!!logTarget} onOpenChange={(open) => { if (!open) setLogTarget(null); }}>
         <DialogContent className="max-w-4xl">
-          <DialogHeader><DialogTitle>{t('Container logs')} · {logTarget?.name}</DialogTitle><DialogDescription>{t('Latest 500 lines, refreshed automatically. Logs can contain sensitive application output.')}</DialogDescription></DialogHeader>
-          <div className="max-h-[60vh] overflow-auto rounded-md bg-neutral-950 p-3 text-xs text-neutral-100"><pre className="whitespace-pre-wrap break-all">{logsQ.data?.logs || (logsQ.isPending ? t('Loading logs…') : t('No logs returned'))}</pre></div>
-          {logsQ.error && <p className="text-sm text-destructive">{logsQ.error.message}</p>}
-          <DialogFooter><Button variant="outline" onClick={() => logsQ.refetch()} loading={logsQ.isFetching}>{t('Refresh logs')}</Button><Button onClick={() => setLogTarget(null)}>{t('Close')}</Button></DialogFooter>
+          <ContainerLogsViewer
+            title={t('Container logs') + ' · ' + (logTarget?.name || '')}
+            description={t('Latest 500 lines. Logs may contain sensitive application output.')}
+            content={logsQ.data?.logs || ''}
+            loading={logsQ.isFetching}
+            error={logsQ.error?.message || null}
+            onRefresh={() => logsQ.refetch()}
+          />
+          <DialogFooter><Button onClick={() => setLogTarget(null)}>{t('Close')}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
