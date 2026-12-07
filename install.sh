@@ -25,6 +25,8 @@ UNIT_FILE="/etc/systemd/system/wireguard-ui.service"
 GUARD_UNIT="/etc/systemd/system/wgui-honey-routing-guard.service"
 HONEY_WATCHDOG_UNIT="/etc/systemd/system/wg-honey-dynamic-watchdog.service"
 HONEY_WATCHDOG_TIMER="/etc/systemd/system/wg-honey-dynamic-watchdog.timer"
+HONEYGAIN_WATCHDOG_UNIT="/etc/systemd/system/honeygain-app-watchdog.service"
+HONEYGAIN_WATCHDOG_TIMER="/etc/systemd/system/honeygain-app-watchdog.timer"
 DOCKER_DROPIN="/etc/systemd/system/docker.service.d/10-wgui-honey-routing-guard.conf"
 CADDY_UNIT="/etc/systemd/system/wireguard-ui-caddy.service"
 CADDY_FILE="/etc/caddy/wireguard-ui.Caddyfile"
@@ -154,7 +156,9 @@ if [[ "$ACTION" == "uninstall" ]]; then
   systemctl disable --now wgui-honey-routing-guard.service 2>/dev/null || true
   systemctl disable --now wg-honey-dynamic-watchdog.timer 2>/dev/null || true
   systemctl disable --now wg-honey-dynamic-watchdog.service 2>/dev/null || true
-  rm -f "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER"
+  systemctl disable --now honeygain-app-watchdog.timer 2>/dev/null || true
+  systemctl disable --now honeygain-app-watchdog.service 2>/dev/null || true
+  rm -f "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER" "$HONEYGAIN_WATCHDOG_UNIT" "$HONEYGAIN_WATCHDOG_TIMER" /usr/local/sbin/honeygain-app-watchdog.py
   rm -f "$GUARD_UNIT" "$DOCKER_DROPIN"
   rmdir /etc/systemd/system/docker.service.d 2>/dev/null || true
   # Every interface whose config this tool generated
@@ -195,7 +199,7 @@ if [[ "$ACTION" == "uninstall" ]]; then
       if [[ $PURGE -eq 1 ]]; then userdel caddy 2>/dev/null; rm -rf /var/lib/caddy; fi
     fi
   fi
-  rm -f "$UNIT_FILE" "$GUARD_UNIT" "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER" "$DOCKER_DROPIN" /etc/sysctl.d/99-wireguard-ui.conf /usr/local/sbin/wg-honey-migrate-legacy
+  rm -f "$UNIT_FILE" "$GUARD_UNIT" "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER" "$HONEYGAIN_WATCHDOG_UNIT" "$HONEYGAIN_WATCHDOG_TIMER" "$DOCKER_DROPIN" /etc/sysctl.d/99-wireguard-ui.conf /usr/local/sbin/wg-honey-migrate-legacy /usr/local/sbin/honeygain-app-watchdog.py
   rm -rf "$INSTALL_DIR"
   systemctl daemon-reload
   if [[ $PURGE -eq 1 ]]; then
@@ -553,6 +557,54 @@ EOF
   systemctl daemon-reload
   systemctl enable --now wg-honey-dynamic-watchdog.timer >/dev/null 2>&1
   ok "Managed Honey watchdog timer enabled (boot + every 60 seconds)"
+fi
+
+# Install the separate Honeygain application watchdog. It only restarts
+# Honeygain containers carrying a matching WireGuard UI profile label/network;
+# it never changes WireGuard, Docker networks, policy routes or firewall rules.
+HONEYGAIN_WATCHDOG_SRC="$INSTALL_DIR/app/server/scripts/honeygain-app-watchdog.py"
+HONEYGAIN_WATCHDOG_DST="/usr/local/sbin/honeygain-app-watchdog.py"
+if [[ -f "$HONEYGAIN_WATCHDOG_SRC" && -x /usr/bin/python3 ]]; then
+  if [[ -f "$HONEYGAIN_WATCHDOG_DST" ]] && ! cmp -s "$HONEYGAIN_WATCHDOG_SRC" "$HONEYGAIN_WATCHDOG_DST"; then
+    cp -a "$HONEYGAIN_WATCHDOG_DST" "$HONEYGAIN_WATCHDOG_DST.bak-$(date +%Y%m%d-%H%M%S)"
+    chmod 700 "$HONEYGAIN_WATCHDOG_DST.bak-"* 2>/dev/null || true
+  fi
+  install -o root -g root -m 750 "$HONEYGAIN_WATCHDOG_SRC" "$HONEYGAIN_WATCHDOG_DST"
+  python3 -m py_compile "$HONEYGAIN_WATCHDOG_DST" || die "Honeygain application watchdog failed Python syntax validation."
+  cat > "$HONEYGAIN_WATCHDOG_UNIT" <<EOF
+[Unit]
+Description=Honeygain application watchdog (profile-scoped)
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+Environment=WGUI_DATA_DIR=$DATA_DIR
+EnvironmentFile=-/etc/wg-honey-telegram.env
+ExecStart=/usr/bin/python3 $HONEYGAIN_WATCHDOG_DST
+TimeoutStartSec=90
+EOF
+  cat > "$HONEYGAIN_WATCHDOG_TIMER" <<EOF
+[Unit]
+Description=Run Honeygain application watchdog periodically
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=60s
+RandomizedDelaySec=10s
+Persistent=true
+Unit=honeygain-app-watchdog.service
+
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now honeygain-app-watchdog.timer >/dev/null 2>&1
+  ok "Honeygain application watchdog installed (boot + every 60 seconds)"
+else
+  warn "Honeygain application watchdog source or Python 3 is missing; not enabled."
 fi
 
 # --------------------------------------------------------------- settings
