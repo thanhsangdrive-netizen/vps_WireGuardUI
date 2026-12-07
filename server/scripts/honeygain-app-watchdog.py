@@ -4,7 +4,6 @@
 This watchdog never changes WireGuard interfaces, Docker networks, routes or firewall
 rules. It identifies containers by the profile label and verifies image + network.
 """
-import hashlib
 import json
 import os
 import re
@@ -14,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime
 
 DATA_DIR = Path(os.environ.get("WGUI_DATA_DIR", "/var/lib/wireguard-ui"))
 PROFILE_FILE = DATA_DIR / "honey-routing.json"
@@ -57,7 +56,7 @@ def docker_json(args):
 
 def parse_log_events(log_text, now=None):
     now = now or time.time()
-    errors, disconnects, successes = [], [], []
+    errors_by_id, disconnects_by_id, successes = {}, {}, []
     for raw in log_text.splitlines():
         # docker logs --timestamps prefixes each line with RFC3339 timestamp.
         parts = raw.split(" ", 1)
@@ -70,15 +69,19 @@ def parse_log_events(log_text, now=None):
             continue
         if ts > now + 60 or ts < now - 86400:
             continue
-        digest = hashlib.sha256((stamp + " " + message).encode()).hexdigest()[:20]
-        event = {"ts": ts, "id": digest}
+        is_disconnect = bool(DISCONNECT_RE.search(message))
+        # Several Honeygain log lines can describe one timeout. Count at most
+        # one API incident per 30-second bucket, plus a separate disconnect event.
+        kind = "disconnect" if is_disconnect else "api"
+        event_id = f"{int(ts // 30)}:{kind}"
+        event = {"ts": ts, "id": event_id}
         if CONNECTED_RE.search(message):
             successes.append(event)
         elif ERROR_RE.search(message):
-            errors.append(event)
-            if DISCONNECT_RE.search(message):
-                disconnects.append(event)
-    return errors, disconnects, successes
+            errors_by_id[event_id] = event
+            if is_disconnect:
+                disconnects_by_id[event_id] = event
+    return list(errors_by_id.values()), list(disconnects_by_id.values()), successes
 
 
 def send_telegram(message):
