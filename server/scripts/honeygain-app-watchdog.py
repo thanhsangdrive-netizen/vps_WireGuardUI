@@ -127,7 +127,7 @@ def process_container(info, profile, state, now):
     name = str(info.get("Name", "")).lstrip("/")
     entry = state.setdefault(cid, {"error_ids": [], "disconnect_since": None,
                                    "restart_times": [], "last_restart": 0,
-                                   "limit_notified": False})
+                                   "limit_notified": False, "awaiting_recovery": False})
     status = str(info.get("State", {}).get("Status", "unknown"))
     log_text = ""
     if status == "running":
@@ -148,6 +148,11 @@ def process_container(info, profile, state, now):
         entry["error_ids"] = []
         entry["disconnect_since"] = None
         entry["limit_notified"] = False
+        if entry.get("awaiting_recovery"):
+            send_telegram(
+                f"✅ Honeygain Watchdog: {name} ({profile.get('name')}) đã kết nối lại sau khi restart."
+            )
+            entry["awaiting_recovery"] = False
 
     active_errors = [e for e in errors if now - WINDOW_SECONDS <= e["ts"] <= now]
     if latest_success and latest_success >= latest_error:
@@ -194,6 +199,7 @@ def process_container(info, profile, state, now):
     entry["error_ids"] = []
     entry["disconnect_since"] = None
     entry["limit_notified"] = False
+    entry["awaiting_recovery"] = True
     send_telegram(
         f"🔄 Honeygain Watchdog: đã restart container {name}\n"
         f"Profile: {profile.get('name')}\nLý do: {reason}\n"
