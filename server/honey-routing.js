@@ -308,7 +308,6 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       if (enabledPeers.length === 1) {
         const peer = enabledPeers[0];
         store.updateClient(peer.id, {
-          allowed_ips: mergeAllowedIpList(peer.allowed_ips, '0.0.0.0/0'),
           honey_default_route: 1,
         });
         await vpn.apply({ ifaceId: iface.id, restart: true });

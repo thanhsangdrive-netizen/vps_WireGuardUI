@@ -209,10 +209,11 @@ test('creating wg-honey-r1 enforces Table=off, blocks uplink subnet overlap, and
       /Table = off/,
     );
 
-    // Creating wg-honey-r1 automatically sets Table = off and MTU = 1420
+    // Creating wg-honey-r1 automatically sets Table = off, MTU = 1420, and Honey client AllowedIPs
     const created = await vpn.createInterface({ name: 'wg-honey-r1', port: 51821, address: '10.78.171.1/30' }, 'admin');
     assert.equal(created.table, 'off');
     assert.equal(created.mtu, 1420);
+    assert.equal(created.allowedIps, '10.78.171.1/32, 172.30.171.0/24');
 
     // Applying the new Honey interface does not mutate wg0 hooks or restart wg0
     await vpn.apply({ ifaceId: created.id, restart: true });
@@ -227,8 +228,10 @@ test('creating wg-honey-r1 enforces Table=off, blocks uplink subnet overlap, and
     );
 
     // First client created on wg-honey-r1 automatically enables server-side 0.0.0.0/0 (safe because Table=off)
+    // while keeping client/router AllowedIPs scoped to the VPS tunnel IP and Docker subnet
     const routerClient = vpn.createClient({ name: 'Router1', interfaceId: created.id }, 'admin');
     assert.equal(routerClient.honey_default_route, 1);
+    assert.match(vpn.clientConfig(routerClient.id).text, /^AllowedIPs = 10\.78\.171\.1\/32, 172\.30\.171\.0\/24$/m);
     await vpn.apply({ ifaceId: created.id });
     const honeyConf = controller.readConfig('wg-honey-r1');
     assert.match(honeyConf, /^Table = off$/m);

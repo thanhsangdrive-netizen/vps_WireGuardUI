@@ -382,6 +382,15 @@ function createVpn({ config, store, controller, log }) {
     if (isHoney) base.table = 'off';
     const mergedInput = { port: input.port, address: input.address, ...input };
     if (isHoney && !String(mergedInput.table ?? '').trim()) mergedInput.table = 'off';
+    if (isHoney && !String(mergedInput.allowedIps ?? '').trim()) {
+      const m = /^wg-honey-r(\d+)$/i.exec(name);
+      const serverIp = ip.stripPrefix(String(mergedInput.address || '').trim());
+      if (m && serverIp) {
+        const n = Number(m[1]);
+        const octet = n <= 85 ? 170 + n : n;
+        mergedInput.allowedIps = `${serverIp}/32, 172.30.${octet}.0/24`;
+      }
+    }
     const s = validateSettings(mergedInput, { ...base, id: 0 });
     await checkHostSubnetOverlap(s.address, 'address');
     const id = store.insertInterface(name, s);

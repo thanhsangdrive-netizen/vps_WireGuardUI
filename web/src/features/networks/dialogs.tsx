@@ -88,7 +88,7 @@ function honeyPreset(routerNo: number, host: string) {
     port: String(51820 + n),
     address: `10.78.${octet}.1/30`,
     host,
-    allowedIps: '0.0.0.0/0',
+    allowedIps: `10.78.${octet}.1/32, 172.30.${octet}.0/24`,
   };
 }
 

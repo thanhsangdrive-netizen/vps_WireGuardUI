@@ -156,7 +156,11 @@ function createHoneyPeers({ config }) {
       let address = null;
       for (let n = s.addr.network + 1; n < s.addr.broadcast; n++) { const candidate = ipString(n); if (!used.has(candidate)) { address = candidate; break; } }
       if (!address) throw new HttpError(409, 'Tunnel subnet is full. Expand the interface subnet (e.g. /24) or create a new wg-honey server with its own subnet.');
-      const clientAllowedIps = String(body.clientAllowedIps || '0.0.0.0/0').trim();
+      const rMatch = /^wg-honey-r(\d+)$/i.exec(s.name);
+      const defaultClientAllowed = rMatch
+        ? `${s.addr.ip}/32, 172.30.${Number(rMatch[1]) <= 85 ? 170 + Number(rMatch[1]) : Number(rMatch[1])}.0/24`
+        : '0.0.0.0/0';
+      const clientAllowedIps = String(body.clientAllowedIps || defaultClientAllowed).trim();
       if (!clientAllowedIps || !clientAllowedIps.split(',').every(x => /^(?:\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}|[0-9a-fA-F:]+\/\d{1,3})$/.test(x.trim()))) throw new HttpError(400, 'Client AllowedIPs must be CIDR entries');
       const keys = wg.generateKeyPair(), allowed = address + '/32, 0.0.0.0/0';
       const state = readState(stateFile); state[s.name] ||= {};
