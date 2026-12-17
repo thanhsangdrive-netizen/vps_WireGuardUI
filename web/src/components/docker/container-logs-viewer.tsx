@@ -15,7 +15,7 @@ type ContainerLogsViewerProps = {
 export function ContainerLogsViewer({ title, content, loading = false, error, onRefresh, description }: ContainerLogsViewerProps) {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const refreshRef = useRef(onRefresh);
-  const outputRef = useRef<HTMLPreElement>(null);
+  const outputRef = useRef<HTMLDivElement>(null);
   const shouldStickRef = useRef(true);
 
   useEffect(() => { refreshRef.current = onRefresh; }, [onRefresh]);
