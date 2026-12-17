@@ -22,6 +22,7 @@ LABEL = "com.vps.wgui.routing-profile"
 ERROR_RE = re.compile(r"API Ping Error|context deadline exceeded|service disconnected", re.I)
 DISCONNECT_RE = re.compile(r"service disconnected", re.I)
 CONNECTED_RE = re.compile(r"service is connected and running|connected and running", re.I)
+FATAL_AUTH_RE = re.compile(r"not_valid_uid|invalid credentials|authentication failed|device name already active|tou-accept", re.I)
 WINDOW_SECONDS = 300
 DISCONNECT_SECONDS = 180
 MAX_RESTARTS = 3
@@ -137,6 +138,21 @@ def process_container(info, profile, state, now):
         except Exception as exc:
             print(f"{name}: không đọc được log ({type(exc).__name__})")
             return
+    elif status in ("exited", "dead"):
+        try:
+            p = subprocess.run(["docker", "logs", "--tail", "80", cid], text=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+            stopped_logs = (p.stdout or "") + "\n" + (p.stderr or "")
+            if FATAL_AUTH_RE.search(stopped_logs):
+                if not entry.get("auth_notified"):
+                    send_telegram(
+                        f"⚠️ Honeygain Watchdog: {name} ({profile.get('name')}) dừng do lỗi xác thực/UID hoặc thiếu -tou-accept. Không tự restart; hãy kiểm tra tên device và tài khoản."
+                    )
+                    entry["auth_notified"] = True
+                print(f"{name}: dừng do lỗi auth/UID; bỏ qua restart")
+                return
+        except Exception:
+            pass
     errors, disconnects, successes = parse_log_events(log_text, now)
     known = set(entry.get("error_ids", []))
     new_errors = [e for e in errors if e["id"] not in known]
@@ -148,6 +164,7 @@ def process_container(info, profile, state, now):
         entry["error_ids"] = []
         entry["disconnect_since"] = None
         entry["limit_notified"] = False
+        entry["auth_notified"] = False
         if entry.get("awaiting_recovery"):
             send_telegram(
                 f"✅ Honeygain Watchdog: {name} ({profile.get('name')}) đã kết nối lại sau khi restart."

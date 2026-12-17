@@ -50,6 +50,11 @@ type ComposeProject = { name: string; status: string; configFiles: string };
 const VALID_TABS = new Set<TabKey>(['containers', 'routing', 'images', 'networks', 'volumes', 'projects']);
 const short = (v: string, n = 12) => v ? v.slice(0, n) : '-';
 const stateTone = (state: string) => state === 'running' ? 'default' : state === 'exited' ? 'secondary' : 'outline';
+const suggestDeviceName = (base: string) => {
+  const clean = String(base || 'honey').replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 48) || 'honey';
+  const suffix = Math.random().toString(36).slice(2, 6);
+  return `${clean}-${suffix}`;
+};
 
 function initialTab(query: Record<string, string>): TabKey {
   if (query.tab && VALID_TABS.has(query.tab as TabKey)) return query.tab as TabKey;
@@ -126,7 +131,7 @@ export default function DockerPage({ query }: PageProps) {
     const defaultName = target ? target.networkName : 'honey-r1';
     setNewName(defaultName);
     setNewImage('honeygain/honeygain');
-    setRoutedDeviceName(defaultName.replace(/[^a-zA-Z0-9_.-]/g, ''));
+    setRoutedDeviceName(suggestDeviceName(defaultName));
     setRestartPolicy('no');
     setRoutedPassword('');
     setRoutedEnv('');
@@ -485,7 +490,7 @@ export default function DockerPage({ query }: PageProps) {
                       const chosen = configuredProfiles.find((p) => p.id === nextId);
                       if (chosen) {
                         setNewName(chosen.networkName);
-                        setRoutedDeviceName(chosen.networkName.replace(/[^a-zA-Z0-9_.-]/g, ''));
+                        setRoutedDeviceName(suggestDeviceName(chosen.networkName));
                       }
                     }}
                     className="h-9 rounded-md border border-input bg-background px-3 text-sm"
@@ -507,6 +512,30 @@ export default function DockerPage({ query }: PageProps) {
               <Input value={newImage} onChange={(e) => setNewImage(e.target.value)} placeholder={createMode === 'routed' ? 'honeygain/honeygain' : 'nginx:alpine'} />
             </label>
 
+            {createMode === 'standard' && isHoneygainImage && (
+              <div className="flex flex-col gap-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-xs">
+                <p className="text-muted-foreground">
+                  {t('Standard containers do not pass -tou-accept, email, password, or route through WireGuard, so Honeygain will exit and restart continuously. Switch to Routed container (VPN).')}
+                </p>
+                <div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const target = configuredProfiles.find((p) => p.id === routedProfileId) || configuredProfiles[0];
+                      setCreateMode('routed');
+                      setRoutedProfileId(target?.id || '');
+                      setRestartPolicy('no');
+                      if (!routedDeviceName) setRoutedDeviceName(suggestDeviceName(newName || target?.networkName || 'honey-r1'));
+                    }}
+                  >
+                    <Route className="size-3.5" />{t('Switch to Routed container (VPN)')}
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {createMode === 'standard' ? (
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="grid gap-1.5 text-sm"><span>{t('Host port (optional)')}</span><Input value={hostPort} onChange={(e) => setHostPort(e.target.value)} placeholder="8080" inputMode="numeric" /></label>
@@ -526,7 +555,8 @@ export default function DockerPage({ query }: PageProps) {
                     </label>
                     <label className="grid gap-1.5 text-sm sm:col-span-2">
                       <span>{t('Honeygain device name')} *</span>
-                      <Input value={routedDeviceName} onChange={(e) => setRoutedDeviceName(e.target.value)} placeholder="honeyr1" maxLength={64} />
+                      <Input value={routedDeviceName} onChange={(e) => setRoutedDeviceName(e.target.value)} placeholder="honey-r1-node1" maxLength={64} />
+                      <span className="text-xs text-muted-foreground">{t('Use a unique device name with letters, numbers, dot, underscore or hyphen. Avoid generic names like honey-r1 which can trigger Honeygain not_valid_uid exits.')}</span>
                     </label>
                   </div>
                 )}
@@ -554,6 +584,9 @@ export default function DockerPage({ query }: PageProps) {
                 <option value="on-failure">{t('On failure')}</option>
                 <option value="no">{t('No restart')}</option>
               </select>
+              {createMode === 'routed' && isHoneygainImage && (
+                <span className="text-xs text-muted-foreground">{t('Recommended: No restart during first authorisation test. Change to Unless stopped after logs show connected.')}</span>
+              )}
             </label>
             {createMode === 'standard' && (
               <p className="text-xs text-muted-foreground">{t('For production services, configure required volumes, environment variables and networks deliberately after creation. This form does not mount host folders or expose environment variables.')}</p>

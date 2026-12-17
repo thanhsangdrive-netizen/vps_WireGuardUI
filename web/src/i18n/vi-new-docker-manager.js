@@ -118,4 +118,8 @@ export default {
   'Auto refresh (5s)': 'Tự làm mới (5s)',
   'No log output. The container may not have emitted stdout/stderr, or Docker returned an empty log stream.': 'Chưa có nhật ký. Container có thể chưa ghi stdout/stderr hoặc Docker trả về luồng log trống.',
   'Latest 500 lines. Logs may contain sensitive application output.': '500 dòng mới nhất. Nhật ký có thể chứa thông tin nhạy cảm của ứng dụng.',
+  'Standard containers do not pass -tou-accept, email, password, or route through WireGuard, so Honeygain will exit and restart continuously. Switch to Routed container (VPN).': 'Container thông thường không truyền -tou-accept, email, mật khẩu và không đi qua WireGuard, nên Honeygain sẽ thoát và restart liên tục. Hãy chuyển sang Container qua VPN.',
+  'Switch to Routed container (VPN)': 'Chuyển sang Container qua VPN',
+  'Use a unique device name with letters, numbers, dot, underscore or hyphen. Avoid generic names like honey-r1 which can trigger Honeygain not_valid_uid exits.': 'Dùng tên thiết bị duy nhất gồm chữ, số, dấu chấm, gạch dưới hoặc gạch nối. Tránh tên chung như honey-r1 vì dễ bị Honeygain trả lỗi not_valid_uid và thoát container.',
+  'Recommended: No restart during first authorisation test. Change to Unless stopped after logs show connected.': 'Nên chọn Không khởi động lại khi test xác thực lần đầu. Đổi sang Trừ khi người dùng dừng sau khi log báo đã kết nối.',
 };
