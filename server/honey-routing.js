@@ -6,6 +6,7 @@ const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { HttpError } = require('./http');
 const ip = require('./ip');
+const wgLib = require('./wireguard');
 
 function run(cmd, args, timeout = 30000) {
   return new Promise((resolve, reject) => {
@@ -75,6 +76,50 @@ function isDeletableHoneyInterface(name) {
 
 function parseAllowedIpTokens(value) {
   return String(value || '').split(/[ ,\t\r\n]+/).map((x) => x.trim()).filter(Boolean);
+}
+
+function readConfTableSetting(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  let inIface = false;
+  let value = '';
+  for (const line of lines) {
+    if (/^\s*\[/.test(line)) {
+      inIface = /^\s*\[Interface\]\s*$/i.test(line);
+      continue;
+    }
+    if (!inIface) continue;
+    const match = /^\s*Table\s*=\s*([^\r\n#]+)/i.exec(line);
+    if (match) value = match[1].trim().toLowerCase();
+  }
+  return value;
+}
+
+async function detectHostUplinkSubnets(execFn = run) {
+  if (process.platform !== 'linux') return [];
+  try {
+    const out = await execFn('ip', ['-4', 'route', 'show', 'default'], 10000);
+    const devs = new Set();
+    for (const line of String(out || '').split(/\r?\n/)) {
+      const m = /\bdev\s+(\S+)/.exec(line);
+      if (!m) continue;
+      if (/^(?:wg|docker|br-|veth|lo)/.test(m[1])) continue;
+      devs.add(m[1]);
+    }
+    const subnets = new Set();
+    for (const dev of devs) {
+      const routes = await execFn('ip', ['-4', 'route', 'show', 'dev', dev], 10000).catch(() => '');
+      for (const line of String(routes || '').split(/\r?\n/)) {
+        const parts = line.trim().split(/\s+/);
+        if (!parts.length || parts[0] === 'default' || !parts[0].includes('/')) continue;
+        if (!/\bscope\s+link\b/.test(line) && !/\bproto\s+kernel\b/.test(line)) continue;
+        const cidr = ip.canonicalCidr(parts[0]);
+        if (cidr) subnets.add(cidr);
+      }
+    }
+    return [...subnets];
+  } catch {
+    return [];
+  }
 }
 
 function validateHoneygainDeviceName(value) {
@@ -228,23 +273,49 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     const iface = vpn.ifaces().find((x) => x.iface === p.interfaceName);
     let tableSetting = '';
     if (iface) {
-      const settings = vpn.publicSettings(iface.id);
+      let settings = vpn.publicSettings(iface.id);
       tableSetting = String(settings.table || '').toLowerCase();
+      // Auto-heal managed Honey interfaces that were created before Table=off became automatic.
+      if (wgLib.isHoneyInterfaceName(p.interfaceName) && tableSetting !== 'off') {
+        vpn.updateSettings(iface.id, { table: 'off' }, 'Honey Routing Setup');
+        await vpn.apply({ ifaceId: iface.id, restart: true });
+        settings = vpn.publicSettings(iface.id);
+        tableSetting = String(settings.table || '').toLowerCase();
+      }
     } else {
       // Standalone wg-honey interfaces are provisioned outside the app's DB.
       // Inspect their existing wg-quick config; never rewrite or restart it here.
       const confPath = path.join(config.wgDir || '/etc/wireguard', p.interfaceName + '.conf');
       if (!fs.existsSync(confPath)) throw new HttpError(409, 'WireGuard interface config not found: ' + confPath);
       const text = fs.readFileSync(confPath, 'utf8');
-      const match = /^\\s*Table\\s*=\\s*([^\\r\\n]+)/im.exec(text);
-      tableSetting = String(match?.[1] || '').trim().toLowerCase();
-      const addr = /^\\s*Address\\s*=\\s*([^\\r\\n]+)/im.exec(text)?.[1] || '';
+      tableSetting = readConfTableSetting(text);
+      const addr = /^\s*Address\s*=\s*([^\r\n]+)/im.exec(text)?.[1] || '';
       if (addr.split(',').some(a => ip.cidrsOverlap(a.trim(), p.subnet))) throw new HttpError(409, 'Docker subnet overlaps WireGuard network ' + p.interfaceName + ' (' + addr + ')');
     }
     if (tableSetting !== 'off') throw new HttpError(409, 'Set Table=off in ' + p.interfaceName + '.conf before policy-routing setup; this prevents wg-quick from changing the main routing table');
+    const hostSubnets = await detectHostUplinkSubnets();
+    const uplinkClash = hostSubnets.find((net) => ip.cidrsOverlap(net, p.subnet));
+    if (uplinkClash) throw new HttpError(409, 'Docker subnet overlaps host uplink network ' + uplinkClash + '; refusing to avoid breaking VPS/SSH connectivity');
+    const mainDefault = await run('ip', ['-4', 'route', 'show', 'table', 'main', 'default']).catch(() => '');
+    if (mainDefault && new RegExp('\\bdev\\s+' + p.interfaceName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:\\s|$)').test(mainDefault)) {
+      throw new HttpError(409, 'Host main default route points to ' + p.interfaceName + '; refusing routing setup until Table=off and main uplink route are restored');
+    }
     let allowed = '';
     try { allowed = await run('wg', ['show', p.interfaceName, 'allowed-ips']); } catch (e) { throw new HttpError(409, 'Cannot inspect WireGuard peer AllowedIPs: ' + e.message); }
-    if (!allowed.split(/[ \t]+/).includes('0.0.0.0/0')) throw new HttpError(409, 'The WireGuard peer must include 0.0.0.0/0 in AllowedIPs to carry internet traffic through this router');
+    if (!parseAllowedIpTokens(allowed).includes('0.0.0.0/0') && iface && wgLib.isHoneyInterfaceName(p.interfaceName) && store) {
+      // Auto-enable 0.0.0.0/0 on the single active router peer (Table=off is already guaranteed above).
+      const enabledPeers = store.listClients(iface.id).filter((c) => c.enabled);
+      if (enabledPeers.length === 1) {
+        const peer = enabledPeers[0];
+        store.updateClient(peer.id, {
+          allowed_ips: mergeAllowedIpList(peer.allowed_ips, '0.0.0.0/0'),
+          honey_default_route: 1,
+        });
+        await vpn.apply({ ifaceId: iface.id, restart: true });
+        allowed = await run('wg', ['show', p.interfaceName, 'allowed-ips']).catch(() => '');
+      }
+    }
+    if (!parseAllowedIpTokens(allowed).includes('0.0.0.0/0')) throw new HttpError(409, 'The WireGuard peer must include 0.0.0.0/0 in AllowedIPs to carry internet traffic through this router');
     const wasConfigured = !!p.configured;
     try {
       await ensureNetwork(p);
@@ -285,7 +356,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
     const p = getProfile(id);
     const label = 'com.vps.wgui.routing-profile=' + p.id;
     const rawIds = await docker(['ps', '-a', '--filter', 'label=' + label, '--format', '{{.ID}}']);
-    const ids = rawIds ? rawIds.split(/\\r?\\n/).filter(Boolean) : [];
+    const ids = rawIds ? rawIds.split(/\r?\n/).filter(Boolean) : [];
     if (ids.length && !removeContainers) {
       throw new HttpError(409, 'This routing profile has Docker containers attached. Confirm removal of its containers first.', { containers: ids.length });
     }
@@ -338,7 +409,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
 
   async function systemInterfaces() {
     const upText = await run('wg', ['show', 'interfaces']).catch(() => '');
-    const upNames = new Set(upText.split(/\\s+/).filter(Boolean));
+    const upNames = new Set(upText.split(/\s+/).filter(Boolean));
     let files = [];
     try { files = await fsp.readdir(config.wgDir || '/etc/wireguard'); } catch {}
     for (const fileName of files) if (fileName.endsWith('.conf')) upNames.add(fileName.slice(0, -5));
@@ -350,7 +421,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       if (upNames.has(name) && fs.existsSync('/sys/class/net/' + name)) {
         try {
           const peers = await run('wg', ['show', name, 'peers']);
-          peerCount = peers ? peers.split(/\\r?\\n/).filter(Boolean).length : 0;
+          peerCount = peers ? peers.split(/\r?\n/).filter(Boolean).length : 0;
         } catch {}
       }
       return {
@@ -480,6 +551,11 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
       }
       const overlap = vpn.ifaces().find((i) => i.address && ip.cidrsOverlap(i.address, v.subnet));
       if (overlap) throw new HttpError(409, 'Docker subnet overlaps WireGuard network ' + overlap.iface + ' (' + overlap.address + ')');
+      if (!config.mock) {
+        const hostSubnets = await detectHostUplinkSubnets();
+        const uplinkClash = hostSubnets.find((net) => ip.cidrsOverlap(net, v.subnet));
+        if (uplinkClash) throw new HttpError(409, 'Docker subnet overlaps host uplink network ' + uplinkClash + '; choose another subnet to protect VPS/SSH connectivity', { field: 'subnet' });
+      }
       const p = Object.assign({ id: randomUUID(), configured: false, setupAt: null, lastError: null, createdAt: Date.now() }, v);
       profiles.push(p); await save(); return Object.assign({}, p);
     },
@@ -625,17 +701,6 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
 }
 function registerHoneyRoutingRoutes(router, deps) {
   const manager = createHoneyRouting(deps);
-  const dynamicScript = path.join(__dirname, 'scripts', 'wg-honey-dynamic.py');
-  function runDynamic(args) {
-    return new Promise((resolve, reject) => {
-      if (!fs.existsSync(dynamicScript)) return reject(new HttpError(503, 'Managed Honey watchdog script is not installed in this app build'));
-      execFile('python3', [dynamicScript].concat(args), { timeout: 180000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
-        const output = String(stdout || '') + (stderr ? '\\n' + String(stderr) : '');
-        if (err) return reject(new HttpError(409, output.trim() || err.message));
-        resolve({ output: output.trim() });
-      });
-    });
-  }
   let restoreRunning = false;
   const restoreConfiguredProfiles = async () => {
     if (restoreRunning) return;
@@ -657,164 +722,6 @@ function registerHoneyRoutingRoutes(router, deps) {
     host: { linux: process.platform === 'linux', mock: !!deps.config.mock, dockerSocket: fs.existsSync('/var/run/docker.sock') },
   }));
   router.post('/api/honey-routing/host-profiles/:id/delete', (ctx) => manager.deleteHostProfile(ctx.params.id));
-  router.post('/api/honey-routing/dynamic/:action', async (ctx) => {
-    const action = String(ctx.params.action || '');
-    if (action === 'fix-allowed-ips') {
-      const iface = String(ctx.body.interfaceName || '').trim();
-      if (!/^wg-honey-r[1-9][0-9]{0,2}$/.test(iface)) throw new HttpError(400, 'A specific wg-honey-rN interface is required');
-      const managed = deps.vpn.ifaces().find((x) => x.iface === iface);
-      if (!managed) {
-        // Standalone Honey servers are intentionally outside the main WireGuard UI database.
-        // Update only the matching Router peer in this Honey interface; never restart wg0/wg1.
-        if (deps.config.mock || process.platform !== 'linux') throw new HttpError(409, 'Standalone Honey peer repair requires a real Linux host');
-        const confPath = path.join(deps.config.wgDir || '/etc/wireguard', iface + '.conf');
-        if (!fs.existsSync(confPath) || !fs.existsSync('/sys/class/net/' + iface)) throw new HttpError(409, iface + ' config/interface is not available');
-        const original = await fsp.readFile(confPath, 'utf8');
-        const address = /^\s*Address\s*=\s*([^\r\n]+)/im.exec(original)?.[1]?.split(',')[0].trim() || '';
-        const addressMatch = /^10\.78\.(\d+)\.1\/30$/.exec(address);
-        if (!addressMatch) throw new HttpError(409, 'Honey server address không đúng dạng 10.78.x.1/30: ' + address);
-        const expectedPeerAddress = '10.78.' + addressMatch[1] + '.2/32';
-        const sections = original.split(/(?=^\s*\[)/m);
-        const peers = sections.map((section, index) => ({ section, index })).filter(x => /^\s*\[Peer\]/im.test(x.section));
-        const candidates = peers.filter(x => {
-          const allowed = /^\s*AllowedIPs\s*=\s*([^\r\n]+)/im.exec(x.section)?.[1] || '';
-          return allowed.split(',').map(v => v.trim()).includes(expectedPeerAddress);
-        });
-        if (candidates.length !== 1) throw new HttpError(409, 'Cần đúng 1 peer có IP ' + expectedPeerAddress + ' trên ' + iface + '; hiện tìm thấy ' + candidates.length);
-        const target = candidates[0];
-        const publicKey = /^\s*PublicKey\s*=\s*([^\r\n]+)/im.exec(target.section)?.[1]?.trim();
-        if (!publicKey) throw new HttpError(409, 'Peer Router không có PublicKey hợp lệ');
-        const otherDefault = peers.some(x => x.index !== target.index && (/^\s*AllowedIPs\s*=\s*([^\r\n]+)/im.exec(x.section)?.[1] || '').split(',').map(v => v.trim()).includes('0.0.0.0/0'));
-        if (otherDefault) throw new HttpError(409, 'Peer khác trên ' + iface + ' đã có 0.0.0.0/0; từ chối gán trùng default route');
-        const oldAllowed = /^\s*AllowedIPs\s*=\s*([^\r\n]+)/im.exec(target.section)?.[1] || expectedPeerAddress;
-        const newAllowed = mergeAllowedIpList(oldAllowed, '0.0.0.0/0');
-        if (oldAllowed.split(',').map(v => v.trim()).includes('0.0.0.0/0')) return { output: iface + ' / ' + expectedPeerAddress + '\nServer peer AllowedIPs đã có 0.0.0.0/0; không cần thay đổi.' };
-        const updatedSection = target.section.replace(/^([ \t]*AllowedIPs[ \t]*=[ \t]*)[^\r\n]*/im, '$1' + newAllowed);
-        sections[target.index] = updatedSection;
-        const updated = sections.join('');
-        const archiveDir = path.join(deps.config.dataDir, 'wireguard-archive');
-        await fsp.mkdir(archiveDir, { recursive: true, mode: 0o700 });
-        const backupPath = path.join(archiveDir, iface + '-before-allowedips-' + new Date().toISOString().replace(/[:.]/g, '-') + '.conf');
-        await fsp.copyFile(confPath, backupPath);
-        await fsp.chmod(backupPath, 0o600);
-        const tmpPath = confPath + '.tmp-' + process.pid;
-        try {
-          await fsp.writeFile(tmpPath, updated, { mode: 0o600 });
-          await fsp.rename(tmpPath, confPath);
-          await run('wg', ['set', iface, 'peer', publicKey, 'allowed-ips', newAllowed]);
-          const live = await run('wg', ['show', iface, 'allowed-ips']);
-          const peerLine = live.split(/\r?\n/).find(line => line.split(/[ \t]+/)[0] === publicKey);
-          if (!parseAllowedIpTokens((peerLine || '').split(/[ \t]+/).slice(1).join(' ')).includes('0.0.0.0/0')) {
-            throw new Error('Runtime WireGuard chưa nhận 0.0.0.0/0 cho peer Router1');
-          }
-        } catch (err) {
-          await fsp.writeFile(tmpPath, original, { mode: 0o600 }).catch(() => {});
-          await fsp.rename(tmpPath, confPath).catch(() => {});
-          await run('wg', ['set', iface, 'peer', publicKey, 'allowed-ips', oldAllowed]).catch(() => {});
-          throw new HttpError(409, 'Sửa standalone Honey peer thất bại; đã rollback cấu hình và runtime. ' + err.message);
-        }
-        deps.store?.addEvent?.('routing', 'Fixed standalone Honey peer AllowedIPs for ' + iface);
-        return { output: iface + ' / ' + expectedPeerAddress + '\nServer peer AllowedIPs: ' + newAllowed + '\nĐã backup: ' + backupPath + '\nĐã cập nhật file và runtime; không restart interface, không tác động wg0/wg1.' };
-      }
-      const settings = deps.vpn.publicSettings(managed.id);
-      const address = String(settings.address || '').split(',')[0].trim();
-      const addressMatch = /^10\.78\.(\d+)\.1\/30$/.exec(address);
-      if (!addressMatch) throw new HttpError(409, 'Honey server address không đúng dạng 10.78.x.1/30: ' + address);
-      const expectedPeerAddress = '10.78.' + addressMatch[1] + '.2/32';
-      const candidates = deps.store.listClients(managed.id).filter((c) => String(c.address || '').trim() === expectedPeerAddress);
-      if (candidates.length !== 1) throw new HttpError(409, 'Cần đúng 1 client router có IP ' + expectedPeerAddress + ' trên ' + iface + '; hiện tìm thấy ' + candidates.length);
-      const client = candidates[0];
-      if (!client.enabled) throw new HttpError(409, 'Client router ' + client.name + ' đang tắt; hãy bật client trước.');
-      const otherDefaultPeer = deps.store.listClients(managed.id).find((c) => c.id !== client.id && c.enabled &&
-        (c.honey_default_route || String(c.routed_ips || '').split(',').map((x) => x.trim()).includes('0.0.0.0/0')));
-      if (otherDefaultPeer) throw new HttpError(409, 'Peer khác (' + otherDefaultPeer.name + ') đã có 0.0.0.0/0. Không thể gán default route cho hai peer cùng interface.');
-      const previous = { allowed_ips: client.allowed_ips || '', honey_default_route: client.honey_default_route ? 1 : 0 };
-      const next = {
-        allowed_ips: mergeAllowedIpList(client.allowed_ips, '0.0.0.0/0'),
-        honey_default_route: 1,
-      };
-      deps.store.updateClient(client.id, next);
-      try {
-        await deps.vpn.apply({ ifaceId: managed.id, restart: true });
-        const live = await run('wg', ['show', iface, 'allowed-ips']);
-        const peerLine = live.split(/\r?\n/).find((line) => line.split(/[ \t]+/)[0] === client.public_key);
-        const liveAllowed = peerLine ? peerLine.split(/[ \t]+/).slice(1).join(' ') : '';
-        if (!parseAllowedIpTokens(liveAllowed).includes('0.0.0.0/0')) {
-          throw new Error('Live WireGuard AllowedIPs sau apply chưa có 0.0.0.0/0 cho peer ' + client.name);
-        }
-      } catch (err) {
-        deps.store.updateClient(client.id, previous);
-        await deps.vpn.apply({ ifaceId: managed.id, restart: true }).catch(() => {});
-        throw new HttpError(409, 'Fix AllowedIPs thất bại; đã khôi phục cấu hình DB trước đó. ' + err.message);
-      }
-      deps.store.addEvent?.('routing', 'Fixed Honey router peer AllowedIPs for ' + iface + ' (' + client.name + ')');
-      return { output: iface + ' / ' + client.name + '\nServer peer AllowedIPs: ' + expectedPeerAddress + ', 0.0.0.0/0\nClient AllowedIPs: ' + next.allowed_ips + '\nĐã lưu vào WireGuard UI và apply/restart interface. wg0 không bị tác động.' };
-    }
-    if (action === 'preflight') {
-      const iface = String(ctx.body.interfaceName || '').trim();
-      if (iface && !/^wg-honey-r[1-9][0-9]{0,2}$/.test(iface)) throw new HttpError(400, 'Invalid Honey WireGuard interface');
-      return runDynamic(['preflight'].concat(iface ? [iface] : []));
-    }
-    if (action === 'fix') {
-      const iface = String(ctx.body.interfaceName || '').trim();
-      const match = /^wg-honey-r([1-9][0-9]{0,2})$/.exec(iface);
-      if (!match) throw new HttpError(400, 'A specific wg-honey-rN interface is required');
-      const managed = deps.vpn.ifaces().find((x) => x.iface === iface);
-      if (!managed) throw new HttpError(409, iface + ' chưa được quản lý trong WireGuard UI. Tạo/import interface vào UI trước; không sửa config ngoài DB vì UI sẽ ghi đè.');
-      const n = Number(match[1]);
-      const x = 170 + n;
-      const expectedAddress = '10.78.' + x + '.1/30';
-      const expectedPort = 51820 + n;
-      const normalized = await runDynamic(['fix-config', iface]);
-      let settings;
-      try {
-        const parsed = await runDynamic(['settings', iface]);
-        settings = JSON.parse(parsed.output);
-      } catch (err) {
-        throw new HttpError(409, 'Không đọc được settings từ parser Preflight: ' + err.message);
-      }
-      const values = {
-        address: settings.address,
-        listenport: settings.listenPort,
-        table: settings.table,
-        mtu: settings.mtu,
-        postUp: Array.isArray(settings.postUp) ? settings.postUp : [],
-        postDown: Array.isArray(settings.postDown) ? settings.postDown : [],
-      };
-      if (values.address !== expectedAddress || values.listenport !== String(expectedPort) || values.table !== 'off' || values.mtu !== '1420') {
-        throw new HttpError(409, 'Config sau fix không đạt giá trị Honey mong đợi: Address=' + values.address + ', ListenPort=' + values.listenport + ', Table=' + values.table + ', MTU=' + values.mtu);
-      }
-      const postUp = values.postUp.join('; ');
-      const postDown = values.postDown.join('; ');
-      if (!postUp || !postDown || postUp.length > 4000 || postDown.length > 4000) {
-        throw new HttpError(409, 'Không thể lưu hooks vào WireGuard UI DB (PostUp ' + postUp.length + ' ký tự, PostDown ' + postDown.length + ' ký tự; giới hạn 4000). Config đã được backup và chuẩn hóa trên đĩa.');
-      }
-      // Persist the repaired Honey settings in WireGuard UI's database before applying.
-      // Otherwise the next UI apply regenerates the generic config and overwrites the fix.
-      deps.vpn.updateSettings(managed.id, {
-        address: expectedAddress,
-        port: expectedPort,
-        mtu: 1420,
-        table: 'off',
-        postUp,
-        postDown,
-      }, 'Honey Preflight Fix');
-      try {
-        await deps.vpn.apply({ ifaceId: managed.id, restart: true });
-      } catch (err) {
-        let diagnostic = '';
-        try { diagnostic = (await runDynamic(['verify', iface])).output; }
-        catch (verifyErr) { diagnostic = verifyErr.message; }
-        throw new HttpError(409, 'Config Honey đã được lưu vào WireGuard UI DB nhưng restart thất bại: ' + err.message + '\n' + diagnostic);
-      }
-      const preflight = await runDynamic(['preflight', iface]);
-      const verify = await runDynamic(['verify', iface]);
-      return { output: [normalized.output, 'DB SYNC: Address, ListenPort, Table, MTU và hooks đã lưu trong WireGuard UI.', preflight.output, verify.output].filter(Boolean).join('\n') };
-    }
-    if (action === 'dry-run') return runDynamic(['watchdog', '--dry-run']);
-    if (action === 'watchdog') return runDynamic(['watchdog']);
-    throw new HttpError(404, 'Unknown Honey dynamic action');
-  });
   router.get('/api/honey-routing/inventory', () => manager.inventory());
   router.post('/api/honey-routing/profiles', (ctx) => manager.create(ctx.body));
   router.post('/api/honey-routing/profiles/:id/delete', (ctx) => manager.removeProfile(ctx.params.id, { removeContainers: !!ctx.body.removeContainers }));
@@ -827,4 +734,4 @@ function registerHoneyRoutingRoutes(router, deps) {
   router.post('/api/honey-routing/profiles/:id/containers', (ctx) => manager.createContainer(ctx.params.id, ctx.body));
   router.post('/api/honey-routing/profiles/:id/containers/:containerId/action', (ctx) => manager.containerAction(ctx.params.id, ctx.params.containerId, String(ctx.body.action || '')));
 }
-module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, isProfileRoutingHealthy, buildHoneygainCommand, validateHoneygainDeviceName, formatHoneygainDiagnostics, validateRestartPolicy, resolveContainerRestartPolicy };
+module.exports = { createHoneyRouting, registerHoneyRoutingRoutes, validateProfile, parseCidr, isDeletableHoneyInterface, mergeAllowedIpList, parseAllowedIpTokens, readConfTableSetting, detectHostUplinkSubnets, isProfileRoutingHealthy, buildHoneygainCommand, validateHoneygainDeviceName, formatHoneygainDiagnostics, validateRestartPolicy, resolveContainerRestartPolicy };

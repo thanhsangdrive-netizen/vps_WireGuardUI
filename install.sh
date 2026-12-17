@@ -149,16 +149,15 @@ if [[ "$ACTION" == "uninstall" ]]; then
   trap - ERR
   set +e
   step "Removing WireGuard UI"
-  if [[ -x /usr/local/sbin/wg-honey-migrate-legacy ]]; then
-    WGUI_DATA_DIR="$DATA_DIR" /usr/local/sbin/wg-honey-migrate-legacy || warn "Legacy Honey service cleanup reported a problem."
-  fi
   systemctl disable --now wireguard-ui.service 2>/dev/null || true
   systemctl disable --now wgui-honey-routing-guard.service 2>/dev/null || true
   systemctl disable --now wg-honey-dynamic-watchdog.timer 2>/dev/null || true
   systemctl disable --now wg-honey-dynamic-watchdog.service 2>/dev/null || true
+  systemctl disable --now wg-honey-watchdog.timer 2>/dev/null || true
+  systemctl disable --now wg-honey-watchdog.service 2>/dev/null || true
   systemctl disable --now honeygain-app-watchdog.timer 2>/dev/null || true
   systemctl disable --now honeygain-app-watchdog.service 2>/dev/null || true
-  rm -f "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER" "$HONEYGAIN_WATCHDOG_UNIT" "$HONEYGAIN_WATCHDOG_TIMER" /usr/local/sbin/honeygain-app-watchdog.py
+  rm -f "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER" /etc/systemd/system/wg-honey-watchdog.service /etc/systemd/system/wg-honey-watchdog.timer "$HONEYGAIN_WATCHDOG_UNIT" "$HONEYGAIN_WATCHDOG_TIMER" /usr/local/sbin/honeygain-app-watchdog.py /usr/local/sbin/wg-honey-dynamic.py /usr/local/sbin/wg-honey-preflight /usr/local/sbin/wg-honey-migrate-legacy
   rm -f "$GUARD_UNIT" "$DOCKER_DROPIN"
   rmdir /etc/systemd/system/docker.service.d 2>/dev/null || true
   # Every interface whose config this tool generated
@@ -199,7 +198,7 @@ if [[ "$ACTION" == "uninstall" ]]; then
       if [[ $PURGE -eq 1 ]]; then userdel caddy 2>/dev/null; rm -rf /var/lib/caddy; fi
     fi
   fi
-  rm -f "$UNIT_FILE" "$GUARD_UNIT" "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER" "$HONEYGAIN_WATCHDOG_UNIT" "$HONEYGAIN_WATCHDOG_TIMER" "$DOCKER_DROPIN" /etc/sysctl.d/99-wireguard-ui.conf /usr/local/sbin/wg-honey-migrate-legacy /usr/local/sbin/honeygain-app-watchdog.py
+  rm -f "$UNIT_FILE" "$GUARD_UNIT" "$HONEY_WATCHDOG_UNIT" "$HONEY_WATCHDOG_TIMER" "$HONEYGAIN_WATCHDOG_UNIT" "$HONEYGAIN_WATCHDOG_TIMER" "$DOCKER_DROPIN" /etc/sysctl.d/99-wireguard-ui.conf /usr/local/sbin/wg-honey-migrate-legacy /usr/local/sbin/honeygain-app-watchdog.py /usr/local/sbin/wgui-self-update
   rm -rf "$INSTALL_DIR"
   systemctl daemon-reload
   if [[ $PURGE -eq 1 ]]; then
@@ -471,92 +470,45 @@ APP_VERSION="$(app_version "$INSTALL_DIR/app")"
 APP_COMMIT="$(app_commit "$INSTALL_DIR/app")"
 ok "WireGuard UI v${APP_VERSION:-?}${APP_COMMIT:+ (build $APP_COMMIT)}"
 
-# Keep the Honey dynamic watchdog source in sync with the installed app.
-# Preserve the previous host copy before replacing it; existing wrappers and
-# systemd/cron callers continue to use the same stable path.
-DYNAMIC_SRC="$INSTALL_DIR/app/server/scripts/wg-honey-dynamic.py"
-DYNAMIC_DST="/usr/local/sbin/wg-honey-dynamic.py"
-if [[ -f "$DYNAMIC_SRC" ]]; then
-  if [[ -f "$DYNAMIC_DST" ]] && ! cmp -s "$DYNAMIC_SRC" "$DYNAMIC_DST"; then
-    cp -a "$DYNAMIC_DST" "$DYNAMIC_DST.bak-$(date +%Y%m%d-%H%M%S)"
-    chmod 700 "$DYNAMIC_DST.bak-"* 2>/dev/null || true
+# Remove obsolete legacy Honey dynamic watchdog / preflight units and drop-ins.
+# Never stops or modifies running WireGuard tunnels, Docker networks, routes or firewall rules.
+LEGACY_CLEANED=0
+for legacy_unit in wg-honey-dynamic-watchdog.timer wg-honey-dynamic-watchdog.service wg-honey-watchdog.timer wg-honey-watchdog.service; do
+  if [[ -f "/etc/systemd/system/$legacy_unit" ]]; then
+    systemctl disable --now "$legacy_unit" >/dev/null 2>&1 || true
+    rm -f "/etc/systemd/system/$legacy_unit"
+    LEGACY_CLEANED=1
   fi
-  install -o root -g root -m 750 "$DYNAMIC_SRC" "$DYNAMIC_DST"
-  if command -v python3 >/dev/null 2>&1; then
-    python3 -m py_compile "$DYNAMIC_DST" || die "Managed Honey watchdog Python source failed syntax validation."
-    ok "Managed Honey dynamic watchdog installed (existing wrapper path preserved)"
-
-    # Install the same Preflight implementation used by the UI and Fix action.
-    # This replaces the old independently-maintained checker that drifted and
-    # rejected configs after the UI repaired them.
-    PREFLIGHT_SRC="$INSTALL_DIR/app/server/scripts/wg-honey-preflight.sh"
-    PREFLIGHT_DST="/usr/local/sbin/wg-honey-preflight"
-    if [[ -f "$PREFLIGHT_SRC" ]]; then
-      if [[ -f "$PREFLIGHT_DST" ]] && ! grep -q "wgui-managed-honey-preflight-v1" "$PREFLIGHT_DST"; then
-        cp -a "$PREFLIGHT_DST" "$PREFLIGHT_DST.bak-$(date +%Y%m%d-%H%M%S)"
-      fi
-      install -o root -g root -m 750 "$PREFLIGHT_SRC" "$PREFLIGHT_DST"
-      systemctl daemon-reload
-      ok "wg-quick Honey preflight synced with managed Preflight source"
-    else
-      warn "Managed Honey preflight source is missing from this app build."
+done
+for dropin_dir in /etc/systemd/system/wg-quick@wg-honey-*.service.d; do
+  [[ -d "$dropin_dir" ]] || continue
+  for dropin in "$dropin_dir"/*.conf; do
+    [[ -f "$dropin" ]] || continue
+    if grep -Fq "/usr/local/sbin/wg-honey-preflight" "$dropin"; then
+      rm -f "$dropin"
+      LEGACY_CLEANED=1
     fi
-  else
-    warn "python3 is missing; Honey dynamic watchdog and preflight cannot run."
+  done
+  rmdir "$dropin_dir" 2>/dev/null || true
+done
+for legacy_bin in /usr/local/sbin/wg-honey-dynamic.py /usr/local/sbin/wg-honey-preflight /usr/local/sbin/wg-honey-migrate-legacy; do
+  if [[ -e "$legacy_bin" ]]; then
+    rm -f "$legacy_bin"
+    LEGACY_CLEANED=1
   fi
-
-  # Migrate only the obsolete duplicate watchdog and old R1/R2/R5 Docker
-  # routing services. The helper backs up every removed unit/script and does
-  # not touch WireGuard interfaces, Docker networks, routes or firewall rules.
-  MIGRATOR_SRC="$INSTALL_DIR/app/server/scripts/wg-honey-migrate-legacy.sh"
-  MIGRATOR_DST="/usr/local/sbin/wg-honey-migrate-legacy"
-  if [[ -f "$MIGRATOR_SRC" ]]; then
-    if [[ -f "$MIGRATOR_DST" ]] && ! cmp -s "$MIGRATOR_SRC" "$MIGRATOR_DST"; then
-      cp -a "$MIGRATOR_DST" "$MIGRATOR_DST.bak-$(date +%Y%m%d-%H%M%S)"
-      chmod 700 "$MIGRATOR_DST.bak-"* 2>/dev/null || true
-    fi
-    install -o root -g root -m 750 "$MIGRATOR_SRC" "$MIGRATOR_DST"
-    bash -n "$MIGRATOR_DST" || die "Legacy Honey service migration script failed syntax validation."
-    WGUI_DATA_DIR="$DATA_DIR" "$MIGRATOR_DST" || die "Could not safely remove the obsolete Honey services."
-    ok "Legacy Honey watchdog/routing services migrated; backups retained under $DATA_DIR"
-  else
-    warn "Legacy Honey service migration helper is missing from this app build."
-  fi
+done
+if [[ "$LEGACY_CLEANED" -eq 1 ]]; then
+  systemctl daemon-reload
+  ok "Removed obsolete legacy Honey dynamic watchdog and preflight units"
 fi
 
-# Install a persistent watchdog timer for the managed Honey dynamic script.
-# It is a no-op when no wg-honey-rN configs exist; it never touches wg0.
-if [[ -x "$DYNAMIC_DST" && -x /usr/bin/python3 ]]; then
-  cat > "$HONEY_WATCHDOG_UNIT" <<EOF
-[Unit]
-Description=Managed Honey WireGuard dynamic watchdog
-After=network-online.target docker.service
-Wants=network-online.target
-
-[Service]
-Type=oneshot
-EnvironmentFile=-$ENV_FILE
-ExecStart=/usr/bin/python3 $DYNAMIC_DST watchdog
-User=root
-Group=root
-EOF
-  cat > "$HONEY_WATCHDOG_TIMER" <<EOF
-[Unit]
-Description=Run managed Honey WireGuard watchdog periodically
-
-[Timer]
-OnBootSec=90s
-OnUnitActiveSec=60s
-RandomizedDelaySec=10s
-Persistent=true
-Unit=wg-honey-dynamic-watchdog.service
-
-[Install]
-WantedBy=timers.target
-EOF
-  systemctl daemon-reload
-  systemctl enable --now wg-honey-dynamic-watchdog.timer >/dev/null 2>&1
-  ok "Managed Honey watchdog timer enabled (boot + every 60 seconds)"
+# Install the self-update runner used by Settings -> Updates to pull the latest
+# GitHub archive and re-run install.sh inside an independent systemd unit.
+SELF_UPDATE_SRC="$INSTALL_DIR/app/server/scripts/wgui-self-update.sh"
+SELF_UPDATE_DST="/usr/local/sbin/wgui-self-update"
+if [[ -f "$SELF_UPDATE_SRC" ]]; then
+  install -o root -g root -m 750 "$SELF_UPDATE_SRC" "$SELF_UPDATE_DST"
+  bash -n "$SELF_UPDATE_DST" || die "Self-update script failed syntax validation."
 fi
 
 # Install the separate Honeygain application watchdog. It only restarts

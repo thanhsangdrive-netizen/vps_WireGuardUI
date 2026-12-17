@@ -73,8 +73,30 @@ function suggestion(list: Iface[]) {
   return { name: `wg${n}`, port: String(port), address: `10.${octet}.0.1/24` };
 }
 
+function nextHoneyRouterNumber(usedNames: Set<string>) {
+  for (let n = 1; n <= 85; n++) {
+    if (!usedNames.has(`wg-honey-r${n}`)) return n;
+  }
+  return 1;
+}
+
+function honeyPreset(routerNo: number, host: string) {
+  const n = Math.max(1, Math.min(85, Math.trunc(routerNo) || 1));
+  const octet = 170 + n;
+  return {
+    name: `wg-honey-r${n}`,
+    port: String(51820 + n),
+    address: `10.78.${octet}.1/30`,
+    host,
+    allowedIps: '0.0.0.0/0',
+  };
+}
+
 function AddNetworkDialog({ list, onCreated, close }: { list: Iface[]; onCreated?: (s: Iface) => void; close: () => void }) {
   const d = useClosable(close);
+  const inventory = useApiQuery<{ interfaces: { name: string }[] }>('/api/honey-routing/inventory');
+  const [mode, setMode] = useState<'standard' | 'honey'>('standard');
+  const [routerNo, setRouterNo] = useState(() => String(nextHoneyRouterNumber(new Set(list.map((x) => x.iface)))));
   const [form, setForm] = useState(() => {
     const sug = suggestion(list);
     return { ...sug, host: list[0]?.host || '', allowedIps: '0.0.0.0/0, ::/0' };
@@ -82,12 +104,41 @@ function AddNetworkDialog({ list, onCreated, close }: { list: Iface[]; onCreated
   const [busy, setBusy] = useState(false);
   const fe = useFormErrors();
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => { setForm({ ...form, [k]: e.target.value }); fe.clearField(k); };
+  const isHoney = mode === 'honey' || /^wg-honey-/i.test(form.name.trim());
+
+  const allUsedNames = () => new Set([
+    ...list.map((x) => String(x.iface || '')),
+    ...(inventory.data?.interfaces || []).map((x) => String(x.name || '')),
+  ]);
+
+  const selectMode = (nextMode: 'standard' | 'honey') => {
+    setMode(nextMode);
+    fe.clear();
+    if (nextMode === 'honey') {
+      const nextNo = nextHoneyRouterNumber(allUsedNames());
+      setRouterNo(String(nextNo));
+      setForm((prev) => honeyPreset(nextNo, prev.host || list[0]?.host || ''));
+    } else {
+      const sug = suggestion(list);
+      setForm((prev) => ({ ...sug, host: prev.host || list[0]?.host || '', allowedIps: '0.0.0.0/0, ::/0' }));
+    }
+  };
+
+  const applyRouterNumber = (raw: string) => {
+    setRouterNo(raw);
+    const n = Number(raw);
+    if (Number.isInteger(n) && n >= 1 && n <= 85) {
+      setForm((prev) => honeyPreset(n, prev.host));
+      fe.clear();
+    }
+  };
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      const res = await post('/api/interfaces', { ...form, port: Number(form.port) });
+      const payload = { ...form, port: Number(form.port), ...(isHoney ? { table: 'off' } : {}) };
+      const res = await post('/api/interfaces', payload);
       d.dismiss();
       notifyResult(res, t('{name} created. Open {port}/udp in your cloud firewall', { name: res.settings.iface, port: res.settings.port }));
       networksChanged();
@@ -106,7 +157,64 @@ function AddNetworkDialog({ list, onCreated, close }: { list: Iface[]; onCreated
           <DialogDescription>{t('A separate VPN with its own port, subnet and keys, for another team, a site-to-site link or guests. Existing networks restart briefly to update their firewall rules.')}</DialogDescription>
         </DialogHeader>
         <form id="add-network-form" className="grid items-start gap-5 sm:grid-cols-2" onSubmit={submit} noValidate>
+          <div className="grid gap-1.5 sm:col-span-2">
+            <span className="text-sm font-medium">{t('Server template')}</span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => selectMode('standard')}
+                className={cn(
+                  'rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                  mode === 'standard' ? 'border-foreground/40 bg-muted/60' : 'bg-background hover:bg-muted/30',
+                )}
+              >
+                <span className="block text-sm font-semibold">{t('Standard VPN')}</span>
+                <span className="block font-mono text-xs text-muted-foreground">wg1 · 10.x.0.1/24</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => selectMode('honey')}
+                className={cn(
+                  'rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                  mode === 'honey' ? 'border-foreground/40 bg-muted/60' : 'bg-background hover:bg-muted/30',
+                )}
+              >
+                <span className="block text-sm font-semibold">{t('Honey Router (wg-honey-*)')}</span>
+                <span className="block font-mono text-xs text-muted-foreground">wg-honey-rN · Table=off</span>
+              </button>
+            </div>
+          </div>
+          {mode === 'honey' && (
+            <Field
+              label={t('Router number (1-85)')}
+              htmlFor="an-router-no"
+              hint={t('Automatically fills interface name, UDP port, /30 tunnel subnet, Table = off, and MTU 1420.')}
+              className="sm:col-span-2"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  id="an-router-no"
+                  type="number"
+                  min={1}
+                  max={85}
+                  value={routerNo}
+                  onChange={(e) => applyRouterNumber(e.target.value)}
+                  className="w-28 font-mono"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+                    <Chip key={n} onClick={() => applyRouterNumber(String(n))}>R{n}</Chip>
+                  ))}
+                </div>
+              </div>
+            </Field>
+          )}
           {fe.general && <Notice tone="danger" className="sm:col-span-2">{fe.general}</Notice>}
+          {isHoney && (
+            <Notice tone="info" icon={Info} className="sm:col-span-2">
+              {t('Honey tunnels automatically use Table = off and start independently without restarting existing networks, protecting VPS SSH and services.')}
+            </Notice>
+          )}
           <Field label={t('Interface name')} htmlFor="an-name" hint={t("Shown as the network's name, e.g. wg1.")} error={fe.errors.name}>
             <Input id="an-name" name="name" className="font-mono" value={form.name} onChange={set('name')} autoFocus autoComplete="off" aria-invalid={!!fe.errors.name} />
           </Field>

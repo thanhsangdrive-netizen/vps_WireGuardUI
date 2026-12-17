@@ -59,8 +59,12 @@ function createVpn({ config, store, controller, log }) {
   }
 
   const ifaces = () => store.listInterfaces();
-  /** Names of the other managed interfaces (for the cross-interface firewall rules). */
-  const otherNames = (s) => ifaces().filter((x) => x.id !== s.id).map((x) => x.iface);
+  /** Names of the other managed interfaces (for the cross-interface firewall rules).
+   * Non-Honey interfaces exclude wg-honey-* so creating/removing a Honey tunnel never
+   * alters wg0's hooks or forces wg0 to restart. */
+  const otherNames = (s) => ifaces()
+    .filter((x) => x.id !== s.id && (wgLib.isHoneyInterfaceName(s.iface) || !wgLib.isHoneyInterfaceName(x.iface)))
+    .map((x) => x.iface);
   const stateOf = (id) => {
     if (!state.has(id)) state.set(id, { lastError: null, lastAppliedAt: null });
     return state.get(id);
@@ -93,10 +97,28 @@ function createVpn({ config, store, controller, log }) {
     await controller.syncFirewall(s.iface, wgLib.clientChainRules(s, clients));
   }
 
+  async function checkHostSubnetOverlap(address, field = 'address') {
+    const v = String(address || '').trim();
+    if (!v || !controller.detectHostSubnets) return;
+    const hostSubnets = await controller.detectHostSubnets().catch(() => []);
+    const hit = hostSubnets.find((net) => ip.cidrsOverlap(net, v));
+    if (hit) bad(field, `This subnet overlaps the host uplink network (${hit}). Choose a different subnet to avoid breaking VPS/SSH connectivity.`);
+  }
+
+  function assertSafeServerConfig(s, text) {
+    const parsed = wgLib.parseConfig(text);
+    const hasDefaultPeer = parsed.peers.some((p) => wgLib.hasDefaultRouteAllowedIp(p.allowedips));
+    const tableVal = String(parsed.interface.table || '').trim().toLowerCase();
+    if (hasDefaultPeer && tableVal !== 'off') {
+      throw new HttpError(409, `Refusing to apply ${s.iface}: peer AllowedIPs includes a default route without Table = off, which would hijack the VPS default route and break SSH.`);
+    }
+  }
+
   async function applyOne(s, restart) {
     const st = stateOf(s.id);
     const clients = store.listClients(s.id);
     const text = wgLib.renderServerConfig(s, clients, { others: otherNames(s) });
+    assertSafeServerConfig(s, text);
     // Hooks only run on start: when they change (an internet exit with client isolation), restart
     const hooksChanged = wgLib.hookSignature(controller.readConfig(s.iface)) !== wgLib.hookSignature(text);
     try {
@@ -320,6 +342,14 @@ function createVpn({ config, store, controller, log }) {
   function updateSettings(id, input, actor) {
     const s = mustIface(id);
     const next = validateSettings(input, s);
+    const hasDefaultPeer = store.listClients(s.id)
+      .some((c) => !wgLib.isCutOff(c) && wgLib.hasDefaultRouteAllowedIp(wgLib.peerAllowedIps(c)));
+    if ((wgLib.isHoneyInterfaceName(s.iface) || hasDefaultPeer) && String(next.table || '').trim().toLowerCase() !== 'off') {
+      if ('table' in input) {
+        bad('table', 'Table must be "off" for Honey tunnels or interfaces routing 0.0.0.0/0 to prevent wg-quick from hijacking the VPS default route and breaking SSH');
+      }
+      next.table = 'off';
+    }
     const changed = Object.keys(next).filter((k) => next[k] !== s[k]);
     if (!changed.length) return { changed: [], restart: false };
     const restart = changed.some((k) => RESTART_FIELDS.includes(k));
@@ -338,9 +368,22 @@ function createVpn({ config, store, controller, log }) {
     if (controller.isUp(name)) bad('name', `A network interface named ${name} already exists on this server`);
     const existing = controller.readConfig(name);
     if (existing && !existing.startsWith('# Managed by WireGuard UI')) bad('name', `/etc/wireguard/${name}.conf already exists and is not managed here`);
+    const isHoney = wgLib.isHoneyInterfaceName(name);
+    if (isHoney && 'table' in input && String(input.table ?? '').trim() && String(input.table).trim().toLowerCase() !== 'off') {
+      bad('table', 'Honey tunnels must use Table = off so wg-quick never changes the VPS main routing table');
+    }
     const first = ifaces()[0];
-    const base = await newInterfaceSettings({ host: first?.host, dns: first?.dns, wanIface: first?.wanIface });
-    const s = validateSettings({ port: input.port, address: input.address, ...input }, { ...base, id: 0 });
+    const base = await newInterfaceSettings({
+      host: first?.host,
+      dns: first?.dns,
+      wanIface: first?.wanIface,
+      mtu: isHoney ? 1420 : null,
+    });
+    if (isHoney) base.table = 'off';
+    const mergedInput = { port: input.port, address: input.address, ...input };
+    if (isHoney && !String(mergedInput.table ?? '').trim()) mergedInput.table = 'off';
+    const s = validateSettings(mergedInput, { ...base, id: 0 });
+    await checkHostSubnetOverlap(s.address, 'address');
     const id = store.insertInterface(name, s);
     store.addEvent('server', `WireGuard interface ${name} created (${s.address}, port ${s.port})`, { actor });
     return publicSettings(id);
@@ -582,11 +625,14 @@ function createVpn({ config, store, controller, log }) {
       fields.address = `${addr}/32`;
       fields.address6 = s.address6 ? `${ip.ipv6AtIndex(s.address6, index)}/128` : null;
     }
+    const isHoneyFirstRouter = wgLib.isHoneyInterfaceName(s.iface)
+      && !store.listClients(s.id).some((c) => c.enabled && (c.honey_default_route || wgLib.hasDefaultRouteAllowedIp(wgLib.peerAllowedIps(c))));
     const id = store.insertClient({
       interface_id: s.id,
       enabled: 1,
       quota_period: 'none',
       ...fields,
+      ...(isHoneyFirstRouter ? { honey_default_route: 1 } : {}),
       preshared_key: input.presharedKey === false ? null : wgLib.generatePresharedKey(),
       quota_period_start: Date.now(),
     });
@@ -1126,7 +1172,7 @@ function createVpn({ config, store, controller, log }) {
   }
 
   return {
-    init, apply, status, ifaces, mustIface, publicSettings, updateSettings,
+    init, apply, status, ifaces, mustIface, publicSettings, updateSettings, checkHostSubnetOverlap,
     createInterface, deleteInterface, rotateServerKeys, importConfig,
     createClient, updateClient, setEnabled, deleteClient, rotateKeys, resetUsage, clientConfig, bulk,
     createGroup, updateGroup, deleteGroup, GROUP_KINDS, GROUP_COLORS,

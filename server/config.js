@@ -55,6 +55,11 @@ module.exports = {
   // How the interface is brought up: auto | systemd | wg-quick
   serviceMode: env.WGUI_SERVICE_MODE || 'auto',
 
+  // App self-update source (pull latest code and run install.sh)
+  updateRepo: env.WGUI_UPDATE_REPO || 'thanhsangdrive-netizen/vps_WireGuardUI',
+  updateBranch: env.WGUI_UPDATE_BRANCH || 'main',
+  updateTarball: env.WGUI_TARBALL || '',
+
   // Traffic collector
   pollMs: Math.max(1000, int(env.WGUI_POLL_MS, 5000)),
 

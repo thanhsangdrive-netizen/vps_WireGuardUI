@@ -189,6 +189,7 @@ function createMockController({ log }) {
       };
     },
     async detectWanIface() { return 'eth0'; },
+    async detectHostSubnets() { return []; },
   };
 }
 

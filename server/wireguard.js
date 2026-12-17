@@ -122,6 +122,9 @@ function clientChainRules(s, clients, now = Date.now()) {
 
 const splitList = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 const isSet = (v) => v !== null && v !== undefined && v !== '';
+const isHoneyInterfaceName = (name) => /^wg-honey-/i.test(String(name || '').trim());
+const hasDefaultRouteAllowedIp = (list) => (Array.isArray(list) ? list : splitList(list))
+  .some((cidr) => cidr === '0.0.0.0/0' || cidr === '::/0');
 
 /** Everything a peer may send from: its tunnel address(es) plus networks routed behind it. */
 function peerAllowedIps(c) {
@@ -158,6 +161,15 @@ function isCutOff(c, now = Date.now()) {
 const one = (v) => oneLine(v === null || v === undefined ? '' : String(v));
 
 function renderServerConfig(s, clients, { others = [] } = {}) {
+  const now = Date.now();
+  const liveClients = clients.filter((c) => !isCutOff(c, now));
+  // Safety guard: if a Honey tunnel or any enabled server-side peer carries 0.0.0.0/0 or ::/0,
+  // wg-quick MUST NOT touch the host's main/default routing table (otherwise it hijacks the
+  // VPS default route and breaks SSH and all host services). Always enforce Table = off.
+  const requiresTableOff = isHoneyInterfaceName(s.iface)
+    || liveClients.some((c) => hasDefaultRouteAllowedIp(peerAllowedIps(c)));
+  const effectiveTable = requiresTableOff ? 'off' : s.table;
+
   const lines = [
     '# Managed by WireGuard UI. Manual changes will be overwritten.',
     '[Interface]',
@@ -166,7 +178,7 @@ function renderServerConfig(s, clients, { others = [] } = {}) {
     `ListenPort = ${one(s.port)}`,
   ];
   if (s.mtu) lines.push(`MTU = ${one(s.mtu)}`);
-  if (isSet(s.table)) lines.push(`Table = ${one(s.table)}`);
+  if (isSet(effectiveTable)) lines.push(`Table = ${one(effectiveTable)}`);
   if (isSet(s.fwMark)) lines.push(`FwMark = ${one(s.fwMark)}`);
   if (one(s.preUp)) lines.push(`PreUp = ${one(s.preUp)}`);
   if (one(s.preDown)) lines.push(`PreDown = ${one(s.preDown)}`);
@@ -176,9 +188,7 @@ function renderServerConfig(s, clients, { others = [] } = {}) {
   if (postUp) lines.push(`PostUp = ${postUp}`);
   if (postDown) lines.push(`PostDown = ${postDown}`);
 
-  const now = Date.now();
-  for (const c of clients) {
-    if (isCutOff(c, now)) continue;
+  for (const c of liveClients) {
     lines.push('', `# ${oneLine(c.name)} (id ${one(c.id)})`, '[Peer]', `PublicKey = ${one(c.public_key)}`);
     if (c.preshared_key) lines.push(`PresharedKey = ${one(c.preshared_key)}`);
     lines.push(`AllowedIPs = ${one(peerAllowedIps(c).join(', '))}`);
@@ -311,5 +321,7 @@ module.exports = {
   exitInternalNets,
   hookSignature,
   splitList,
+  isHoneyInterfaceName,
+  hasDefaultRouteAllowedIp,
   DEVICE_KEY_PLACEHOLDER,
 };

@@ -237,6 +237,35 @@ function createSystemController({ config, log }) {
         return null;
       }
     },
+
+    /** Connected IPv4 CIDRs on the host's default-route uplink NIC(s) (e.g. Oracle 10.0.0.0/24). */
+    async detectHostSubnets() {
+      try {
+        const out = await run('ip', ['-4', 'route', 'show', 'default']);
+        const devs = new Set();
+        for (const line of out.split('\n')) {
+          const m = /\bdev\s+(\S+)/.exec(line);
+          if (!m) continue;
+          const dev = m[1];
+          if (/^(?:wg|docker|br-|veth|lo)/.test(dev)) continue;
+          devs.add(dev);
+        }
+        const subnets = new Set();
+        for (const dev of devs) {
+          const routes = await run('ip', ['-4', 'route', 'show', 'dev', dev]).catch(() => '');
+          for (const line of routes.split('\n')) {
+            const parts = line.trim().split(/\s+/);
+            if (!parts.length || parts[0] === 'default' || !parts[0].includes('/')) continue;
+            if (!/\bscope\s+link\b/.test(line) && !/\bproto\s+kernel\b/.test(line)) continue;
+            const cidr = canonicalCidr(parts[0]);
+            if (cidr) subnets.add(cidr);
+          }
+        }
+        return [...subnets];
+      } catch {
+        return [];
+      }
+    },
   };
   return ctl;
 }

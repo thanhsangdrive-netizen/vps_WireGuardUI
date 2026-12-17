@@ -1,4 +1,5 @@
-// Settings → Updates: wireguard-tools version, update checks, the upgrade job and restarts.
+// Settings → Updates: WireGuard UI self-update (pull latest source & run setup),
+// wireguard-tools package updates, versions and restarts.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, ArrowRight, Check, Download, Loader2, RefreshCw, X } from 'lucide-react';
@@ -48,7 +49,10 @@ export function UpdatesSection({ autoCheck }: { autoCheck: boolean }) {
   const q = useUpdates();
   const upd = q.data;
   const [checking, setChecking] = useState(false);
-  const running = !!upd?.job?.running;
+  const [reconnecting, setReconnecting] = useState(false);
+  const toolsRunning = !!upd?.job?.running;
+  const appRunning = !!upd?.appJob?.running;
+  const anyRunning = toolsRunning || appRunning;
 
   async function checkNow() {
     setChecking(true);
@@ -56,14 +60,37 @@ export function UpdatesSection({ autoCheck }: { autoCheck: boolean }) {
       const res = await post(`${UPDATES_KEY}/check`);
       queryClient.setQueryData([UPDATES_KEY], res);
       const lc = res.lastCheck;
-      if (lc?.error) notify.error(t('Could not check for updates: {error}', { error: tServer(lc.error) }));
+      const ac = res.appCheck;
+      if (ac?.available) notify.info(t('New WireGuard UI commit {commit} is available', { commit: ac.shortLatest }));
       else if (lc?.available) notify.info(t('WireGuard tools {version} is available', { version: lc.available }));
+      else if (ac?.error && lc?.error) notify.error(t('Could not check for updates: {error}', { error: tServer(ac.error) }));
       else notify.success(t('WireGuard is up to date'));
     } catch (err) {
       notify.error(err);
     }
     setChecking(false);
     await app.refreshStatus();
+  }
+
+  async function upgradeAppNow() {
+    const src = upd.appSource || { repo: 'GitHub', branch: 'main' };
+    const target = upd.appCheck?.shortLatest ? ` (${upd.appCheck.shortLatest})` : '';
+    const ok = await confirm({
+      title: t('Pull latest WireGuard UI code and run setup?'),
+      message: t('Downloads the latest code from {repo} ({branch}){target}, builds the web UI, and runs install.sh. All clients, WireGuard configs, Docker profiles and running VPN tunnels are preserved. The web UI restarts briefly when finished.', {
+        repo: src.repo,
+        branch: src.branch,
+        target,
+      }),
+      confirmLabel: t('Pull & install update'),
+    });
+    if (!ok) return;
+    try {
+      setReconnecting(false);
+      merge(await post(`${UPDATES_KEY}/app`));
+    } catch (err) {
+      notify.error(err);
+    }
   }
 
   async function upgradeNow() {
@@ -97,38 +124,61 @@ export function UpdatesSection({ autoCheck }: { autoCheck: boolean }) {
   // The sidebar dot follows this page's (fresher) data
   useEffect(() => {
     const s = app.status?.updates;
-    if (upd && s && (s.available !== !!upd.lastCheck?.available || s.rebootRequired !== !!upd.versions?.reboot?.required)) app.refreshStatus();
+    const anyAvail = !!(upd?.lastCheck?.available || upd?.appCheck?.available);
+    if (upd && s && (s.available !== anyAvail || s.rebootRequired !== !!upd.versions?.reboot?.required)) app.refreshStatus();
   }, [upd]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // While an update runs, follow its log every second
+  // While either update runs, follow its log every 1.5 seconds (tolerating brief restarts)
   useEffect(() => {
-    if (!running) return;
+    if (!anyRunning) return;
     let stopped = false;
     const timer = setInterval(async () => {
       try {
         const st = await get(`${UPDATES_KEY}/job`);
-        if (!stopped) merge(st);
-      } catch { /* try again */ }
-    }, 1000);
+        if (!stopped) {
+          setReconnecting(false);
+          merge(st);
+        }
+      } catch {
+        if (!stopped && appRunning) setReconnecting(true);
+      }
+    }, 1500);
     return () => { stopped = true; clearInterval(timer); };
-  }, [running]);
+  }, [anyRunning, appRunning]);
 
-  // Finished: say so, then reload versions and the sidebar dot
-  const wasRunning = useRef(running);
+  // wireguard-tools update finished
+  const wasToolsRunning = useRef(toolsRunning);
   useEffect(() => {
-    if (wasRunning.current && !running && upd?.job) {
+    if (wasToolsRunning.current && !toolsRunning && upd?.job) {
       if (upd.job.ok) notify.success(t('WireGuard tools updated'));
       else notify.error(t('The update did not complete. See the log'));
       app.refreshStatus();
       q.refetch();
     }
-    wasRunning.current = running;
-  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+    wasToolsRunning.current = toolsRunning;
+  }, [toolsRunning]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (q.isLoading) return <><CardSkeleton lines={2} /><CardSkeleton lines={4} /></>;
+  // WireGuard UI self-update finished
+  const wasAppRunning = useRef(appRunning);
+  useEffect(() => {
+    if (wasAppRunning.current && !appRunning && upd?.appJob) {
+      setReconnecting(false);
+      if (upd.appJob.ok) {
+        notify.success(t('WireGuard UI updated. Reloading interface…'));
+        setTimeout(() => { window.location.reload(); }, 1500);
+      } else {
+        notify.error(t('The update did not complete. See the log'));
+      }
+      app.refreshStatus();
+      q.refetch();
+    }
+    wasAppRunning.current = appRunning;
+  }, [appRunning]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (q.isLoading) return <><CardSkeleton lines={3} /><CardSkeleton lines={4} /></>;
   if (q.error || !upd) {
     return (
-      <SettingsCard title={t('WireGuard tools')}>
+      <SettingsCard title={t('Updates')}>
         <Notice tone="danger" actions={<Button size="sm" variant="outline" className="bg-background" onClick={() => q.refetch()}><RefreshCw />{t('Try again')}</Button>}>
           {q.error?.message}
         </Notice>
@@ -138,12 +188,18 @@ export function UpdatesSection({ autoCheck }: { autoCheck: boolean }) {
 
   const v = upd.versions;
   const lc = upd.lastCheck;
+  const ac = upd.appCheck;
   const avail = lc?.available;
+  const appAvail = !!ac?.available;
   const pm: string = upd.packageManager;
   const installed = v.package || v.tools || t('unknown');
+  const currentApp = `v${v.app}${v.appCommit ? ` (${v.appCommit})` : ''}`;
   const isChecking = checking || upd.checking;
   const checked = lc
     ? (lc.refreshed ? t('Last checked {time}.', { time: timeAgo(lc.at) }) : t('Last checked {time} (daily check).', { time: timeAgo(lc.at) }))
+    : t('Checked automatically once a day.');
+  const appChecked = ac
+    ? t('Last checked {time}.', { time: timeAgo(ac.at) })
     : t('Checked automatically once a day.');
   const toolsCmd = <Code>{PM_TOOLS_CMD[pm] || t('your package manager')}</Code>;
   const strong = (s: ReactNode) => <strong className="font-medium text-foreground">{s}</strong>;
@@ -160,14 +216,63 @@ export function UpdatesSection({ autoCheck }: { autoCheck: boolean }) {
       )}
 
       <SettingsCard
+        title="WireGuard UI"
+        description={t('Pull the latest source code from GitHub, rebuild the web UI, and run the installer without interrupting active WireGuard tunnels.')}
+        action={<AppUpdateBadge upd={upd} checking={isChecking} />}
+        footerHint={appChecked}
+        footer={(
+          <>
+            <Button variant="outline" loading={isChecking} disabled={anyRunning} onClick={checkNow}><RefreshCw />{t('Check now')}</Button>
+            {upd.supportsAppUpgrade && (
+              <Button variant={appAvail ? 'default' : 'outline'} disabled={anyRunning} loading={appRunning} onClick={upgradeAppNow}>
+                <Download />{appAvail ? t('Pull & install update') : t('Re-pull & reinstall')}
+              </Button>
+            )}
+          </>
+        )}
+      >
+        <div className="grid gap-4">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <VersionBlock label={t('Installed')} value={currentApp} />
+            {ac?.shortLatest && (
+              <>
+                <ArrowRight className="size-5 text-muted-foreground max-sm:hidden" aria-hidden />
+                <VersionBlock label={t('Latest on GitHub')} value={ac.shortLatest} highlight={appAvail} />
+              </>
+            )}
+          </div>
+          {upd.appSource && (
+            <div className="text-xs text-muted-foreground">
+              {t('Source')}: <Code>{upd.appSource.repo} ({upd.appSource.branch})</Code>
+              {ac?.message && <span className="mt-1 block truncate">{ac.message}{ac.date ? ` · ${timeAgo(Date.parse(ac.date))}` : ''}</span>}
+            </div>
+          )}
+          {ac?.error && <Notice tone="danger">{t('Could not check GitHub: {error}', { error: tServer(ac.error) })}</Notice>}
+          {reconnecting && (
+            <Notice tone="info" icon={Loader2}>
+              {t('WireGuard UI service is restarting with the new build. Reconnecting automatically…')}
+            </Notice>
+          )}
+          {!upd.supportsAppUpgrade && (
+            <Notice>
+              {upd.container
+                ? th('WireGuard UI runs in a container. Update by pulling the new image: {cmd}', { cmd: <Code>docker compose pull && docker compose up -d</Code> })
+                : th('To update manually on this server, run {cmd}.', { cmd: <Code>sudo bash /opt/wireguard-ui/install.sh</Code> })}
+            </Notice>
+          )}
+          {upd.appJob && <JobBox job={upd.appJob} runningLabel={t('Pulling code and running setup…')} />}
+        </div>
+      </SettingsCard>
+
+      <SettingsCard
         title={t('WireGuard tools')}
         description={th('Updating {wg} and {wgquick} does not interrupt the VPN: the tunnels run in the Linux kernel.', { wg, wgquick: wgQuick })}
         action={<UpdateBadge upd={upd} checking={isChecking} />}
         footerHint={checked}
         footer={(
           <>
-            <Button variant="outline" loading={isChecking} disabled={running} onClick={checkNow}><RefreshCw />{t('Check now')}</Button>
-            {avail && upd.supportsUpgrade && <Button disabled={running} onClick={upgradeNow}><Download />{t('Update now')}</Button>}
+            <Button variant="outline" loading={isChecking} disabled={anyRunning} onClick={checkNow}><RefreshCw />{t('Check now')}</Button>
+            {avail && upd.supportsUpgrade && <Button disabled={anyRunning} onClick={upgradeNow}><Download />{t('Update now')}</Button>}
           </>
         )}
       >
@@ -191,7 +296,7 @@ export function UpdatesSection({ autoCheck }: { autoCheck: boolean }) {
                   : th('Updating from the web is not supported on this system. Run {cmd} on the server.', { cmd: toolsCmd })}
             </Notice>
           )}
-          {upd.job && <JobBox job={upd.job} />}
+          {upd.job && <JobBox job={upd.job} runningLabel={t('Updating wireguard-tools…')} />}
         </div>
       </SettingsCard>
 
@@ -216,7 +321,7 @@ export function UpdatesSection({ autoCheck }: { autoCheck: boolean }) {
               ? th('{module}: the part that carries the traffic. It ships with the Linux kernel (5.6 and newer), so it is updated with the system of the host and takes effect after a restart.', { module: strong(t('Kernel module')) })
               : th('{module}: the part that carries the traffic. It ships with the Linux kernel (5.6 and newer), so it is updated with the system ({cmd}) and takes effect after a restart.', { module: strong(t('Kernel module')), cmd: <Code>{PM_SYSTEM_CMD[pm] || t('your package manager')}</Code> })}
           </li>
-          <li className="text-pretty">{th('{app}: re-run the installer, {cmd}. It keeps your data and settings, and updates wireguard-tools too.', { app: strong('WireGuard UI'), cmd: <Code>sudo bash /opt/wireguard-ui/install.sh</Code> })}</li>
+          <li className="text-pretty">{th('{app}: pull the latest code above, or run {cmd} on the server. It keeps your data and settings, and updates wireguard-tools too.', { app: strong('WireGuard UI'), cmd: <Code>sudo bash /opt/wireguard-ui/install.sh</Code> })}</li>
         </ul>
       </SettingsCard>
     </>
@@ -232,6 +337,16 @@ function VersionBlock({ label, value, highlight }: { label: string; value: strin
   );
 }
 
+function AppUpdateBadge({ upd, checking }: { upd: any; checking: boolean }) {
+  const ac = upd.appCheck;
+  if (upd.appJob?.running) return <Badge className="border-brand-soft-strong bg-brand-soft text-brand-text"><Loader2 className="animate-spin" />{t('Updating…')}</Badge>;
+  if (checking) return <Badge variant="outline" className="text-muted-foreground"><Loader2 className="animate-spin" />{t('Checking…')}</Badge>;
+  if (!ac) return <Badge variant="outline" className="text-muted-foreground">{t('Not checked yet')}</Badge>;
+  if (ac.error) return <Badge className="border-danger-border bg-danger-soft text-danger"><X />{t('Check failed')}</Badge>;
+  if (ac.available) return <Badge className="border-warning-border bg-warning-soft text-warning"><AlertTriangle />{t('Update available')}</Badge>;
+  return <Badge className="border-success-border bg-success-soft text-success"><Check />{t('Up to date')}</Badge>;
+}
+
 function UpdateBadge({ upd, checking }: { upd: any; checking: boolean }) {
   const lc = upd.lastCheck;
   if (upd.job?.running) return <Badge className="border-brand-soft-strong bg-brand-soft text-brand-text"><Loader2 className="animate-spin" />{t('Updating…')}</Badge>;
@@ -242,7 +357,7 @@ function UpdateBadge({ upd, checking }: { upd: any; checking: boolean }) {
   return <Badge className="border-success-border bg-success-soft text-success"><Check />{t('Up to date')}</Badge>;
 }
 
-function JobBox({ job }: { job: any }) {
+function JobBox({ job, runningLabel }: { job: any; runningLabel: string }) {
   const logRef = useRef<HTMLPreElement>(null);
   const atBottom = useRef(true);
   useEffect(() => {
@@ -250,7 +365,7 @@ function JobBox({ job }: { job: any }) {
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
   }, [job.log.length]);
   const head = job.running
-    ? <span className="flex items-center gap-2 font-medium"><Loader2 className="size-4 animate-spin text-brand-text" />{t('Updating wireguard-tools…')}</span>
+    ? <span className="flex items-center gap-2 font-medium"><Loader2 className="size-4 animate-spin text-brand-text" />{runningLabel}</span>
     : job.ok
       ? <span className="flex items-center gap-2 font-medium"><Check className="size-4 text-brand-text" />{t('Update finished')}</span>
       : <span className="flex items-center gap-2 font-medium text-danger"><X className="size-4" />{t('Update failed')}</span>;
@@ -268,7 +383,7 @@ function JobBox({ job }: { job: any }) {
         onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}
         className="max-h-64 overflow-auto bg-muted/20 px-3.5 py-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-all scroll-thin"
       >
-        {job.log.join('\n')}
+        {(job.log || []).join('\n')}
       </pre>
     </div>
   );

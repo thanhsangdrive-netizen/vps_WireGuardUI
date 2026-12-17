@@ -437,22 +437,35 @@ function registerRoutes(router, { config, store, vpn, collector, updater = null,
 
   router.post('/api/interfaces', async (ctx) => {
     const s = await vpn.createInterface(ctx.body, ctx.user.username);
-    // Every interface's firewall rules list the others, so all of them are re-applied
-    const warning = await applySafe({ restart: true });
+    // Honey tunnels are isolated egress interfaces with Table=off: start only the new
+    // interface and never restart wg0 or other running tunnels. For regular networks,
+    // apply without forcing a restart on unchanged interfaces (hooksChanged restarts only
+    // those whose cross-interface firewall rules actually changed).
+    const warning = wgLib.isHoneyInterfaceName(s.iface)
+      ? await applySafe({ ifaceId: s.id, restart: true })
+      : await applySafe({ restart: false });
     return { settings: vpn.publicSettings(s.id), warning };
   });
 
   router.get('/api/interfaces/:id', (ctx) => vpn.publicSettings(ctx.params.id));
 
   router.put('/api/interfaces/:id', async (ctx) => {
+    if ('address' in ctx.body) {
+      const cur = vpn.mustIface(ctx.params.id);
+      if (String(ctx.body.address || '').trim() !== cur.address) {
+        await vpn.checkHostSubnetOverlap(ctx.body.address, 'address');
+      }
+    }
     const result = vpn.updateSettings(ctx.params.id, ctx.body, ctx.user.username);
     const warning = result.changed.length ? await applySafe({ ifaceId: Number(ctx.params.id), restart: result.restart }) : null;
     return { settings: vpn.publicSettings(ctx.params.id), ...result, warning };
   });
 
   router.delete('/api/interfaces/:id', async (ctx) => {
+    const target = vpn.mustIface(ctx.params.id);
+    const isHoney = wgLib.isHoneyInterfaceName(target.iface);
     await vpn.deleteInterface(ctx.params.id, ctx.user.username);
-    return { ok: true, warning: await applySafe({ restart: true }) };
+    return { ok: true, warning: isHoney ? null : await applySafe({ restart: false }) };
   });
 
   router.post('/api/interfaces/:id/restart', async (ctx) => {
@@ -817,6 +830,18 @@ function registerRoutes(router, { config, store, vpn, collector, updater = null,
       throw new HttpError(err.status || 500, err.message);
     }
     if (!wasRunning) store.addEvent('server.update', 'wireguard-tools update started', { actor: ctx.user.username });
+    return u.state();
+  });
+
+  router.post('/api/system/updates/app', (ctx) => {
+    const u = needUpdater();
+    const wasRunning = !!u.state().appJob?.running;
+    try {
+      u.upgradeApp(ctx.user.username);
+    } catch (err) {
+      throw new HttpError(err.status || 500, err.message);
+    }
+    if (!wasRunning) store.addEvent('server.update', 'WireGuard UI update started', { actor: ctx.user.username });
     return u.state();
   });
 

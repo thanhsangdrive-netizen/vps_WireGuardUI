@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseAddress, replacePeerBlock, updatePeerAllowedIps } = require('../server/honey-peers');
+const { parseAddress, replacePeerBlock, updatePeerAllowedIps, hasTableOff, hasDefaultRoute } = require('../server/honey-peers');
 
 test('Honey interface address parser accepts a usable IPv4 tunnel CIDR', () => {
   const parsed = parseAddress('[Interface]\nAddress = 10.78.177.1/24, fd00::1/64\nListenPort = 51827\n');
@@ -36,4 +36,15 @@ test('peer block removal leaves other peers untouched', () => {
   const updated = replacePeerBlock(conf, 'first-key', () => []);
   assert.ok(!updated.includes('first-key'));
   assert.ok(updated.includes('PublicKey = second-key'));
+});
+
+test('hasTableOff and hasDefaultRoute protect VPS default route from wg-quick hijack', () => {
+  assert.equal(hasTableOff('[Interface]\nTable = off\n'), true);
+  assert.equal(hasTableOff('[Interface]\n  table = OFF # comment\n'), true);
+  assert.equal(hasTableOff('[Interface]\nAddress = 10.78.171.1/30\n'), false);
+  assert.equal(hasTableOff('[Interface]\nTable = auto\n'), false);
+  assert.equal(hasTableOff('[Interface]\nAddress = 10.78.171.1/30\n[Peer]\nTable = off\n'), false);
+  assert.equal(hasDefaultRoute('10.78.171.2/32, 0.0.0.0/0'), true);
+  assert.equal(hasDefaultRoute('10.78.171.2/32, ::/0'), true);
+  assert.equal(hasDefaultRoute('10.78.171.2/32, 192.168.1.0/24'), false);
 });

@@ -590,6 +590,47 @@ test('updater checks, upgrades in the background and records the result', async 
   assert.match(events[0].msg, /updated from .* to /);
 });
 
+test('app self-updater resolves GitHub source, parses commits and runs pull-and-setup job', async () => {
+  assert.deepEqual(updates.resolveAppUpdateSource({}), {
+    repo: 'thanhsangdrive-netizen/vps_WireGuardUI',
+    branch: 'main',
+    tarball: 'https://github.com/thanhsangdrive-netizen/vps_WireGuardUI/archive/refs/heads/main.tar.gz',
+  });
+  assert.equal(
+    updates.resolveAppUpdateSource({ updateRepo: 'bad repo!', updateBranch: '../evil', updateTarball: 'http://insecure' }).tarball,
+    'https://github.com/thanhsangdrive-netizen/vps_WireGuardUI/archive/refs/heads/main.tar.gz',
+  );
+  assert.deepEqual(
+    updates.parseGithubCommit({ sha: 'a1b2c3d4e5f67890', commit: { message: 'Fix routing\n\nDetails', committer: { date: '2026-12-17T00:00:00Z' } } }),
+    { commit: 'a1b2c3d4e5f67890', shortCommit: 'a1b2c3d', message: 'Fix routing', date: '2026-12-17T00:00:00Z' },
+  );
+  assert.equal(updates.commitsMatch('3e68e96', '3e68e96371978afc'), true);
+  assert.equal(updates.commitsMatch('3e68e96', 'f0c4a12987654321'), false);
+
+  const events = [];
+  const quiet = { info() {}, warn() {}, error() {} };
+  const u = updates.createUpdater({
+    config: { mock: true, version: '2.1.0', build: { commit: '3e68e96' }, mockAppLatest: 'f0c4a12987654321' },
+    log: quiet,
+    onEvent: (type, msg, actor) => events.push({ type, msg, actor }),
+  });
+  const ac = await u.checkApp();
+  assert.equal(ac.available, true);
+  assert.equal(ac.shortLatest, 'f0c4a12');
+  assert.equal(u.updateAvailable(), true);
+
+  const appJob = u.upgradeApp('admin');
+  assert.equal(appJob.running, true);
+  assert.equal(u.upgradeApp('admin'), appJob);
+  while (u.state().appJob.running) await new Promise((r) => setTimeout(r, 50));
+  const st = u.state();
+  assert.equal(st.appJob.ok, true);
+  assert.ok(st.appJob.log.some((l) => /Running latest installer/.test(l)));
+  assert.equal(st.appCheck.available, false);
+  assert.equal((await u.versions()).appCommit, 'f0c4a12');
+  assert.ok(events.some((e) => e.type === 'server.update' && /f0c4a12/.test(e.msg)));
+});
+
 test('backup keeps blocking rules; restoring over existing clients and groups works', async () => {
   const { store, vpn } = await setup();
   const kids = vpn.createGroup({ name: 'Kids' }, 'test');

@@ -81,6 +81,12 @@ export default {
   'Backup downloaded': 'Đã tải xuống bản sao lưu',
   'Updates are not available': 'Tính năng cập nhật không khả dụng',
   'wireguard-tools update started': 'Đã bắt đầu cập nhật wireguard-tools',
+  'WireGuard UI update started': 'Đã bắt đầu cập nhật WireGuard UI',
+  'WireGuard UI updated to {commit}': 'Đã cập nhật WireGuard UI lên bản {commit}',
+  'WireGuard UI update failed: {error}': 'Cập nhật WireGuard UI thất bại: {error}',
+  'Automatic app updates require running WireGuard UI as root on a Linux host with the self-update script installed.': 'Cập nhật ứng dụng tự động yêu cầu chạy WireGuard UI bằng quyền root trên máy chủ Linux và có script tự cập nhật.',
+  'GitHub answered HTTP {status}': 'GitHub phản hồi HTTP {status}',
+  'GitHub returned an invalid commit response': 'GitHub trả về dữ liệu commit không hợp lệ',
 
   // server/sso.js (errors here are also shown on the sign-in page)
   '"{entry}" is not an email address or @domain': '"{entry}" không phải địa chỉ email hoặc @tên-miền',
@@ -142,6 +148,9 @@ export default {
   'Port {port} is already used by {iface}': 'Cổng {port} đã được {iface} sử dụng',
   'Address must be an IPv4 CIDR such as 10.8.0.1/24': 'Địa chỉ phải là CIDR IPv4, ví dụ 10.8.0.1/24',
   'This subnet overlaps {iface} ({address})': 'Dải mạng này trùng với {iface} ({address})',
+  'This subnet overlaps the host uplink network ({cidr}). Choose a different subnet to avoid breaking VPS/SSH connectivity.': 'Dải mạng này trùng với mạng uplink của VPS ({cidr}). Hãy chọn dải mạng khác để tránh mất kết nối VPS/SSH.',
+  'Honey tunnels must use Table = off so wg-quick never changes the VPS main routing table': 'Tunnel Honey bắt buộc dùng Table = off để wg-quick không thay đổi bảng định tuyến chính của VPS',
+  'Table must be "off" for Honey tunnels or interfaces routing 0.0.0.0/0 to prevent wg-quick from hijacking the VPS default route and breaking SSH': 'Table bắt buộc là "off" cho tunnel Honey hoặc interface có 0.0.0.0/0 để tránh wg-quick chiếm default route của VPS và làm mất SSH',
   'IPv6 address must be a CIDR such as fd42:42:42::1/64': 'Địa chỉ IPv6 phải là CIDR, ví dụ fd42:42:42::1/64',
   'This subnet overlaps a network routed to "{name}"': 'Dải mạng này trùng với một mạng được định tuyến tới "{name}"',
   'DNS must be a comma separated list of IP addresses': 'DNS phải là danh sách địa chỉ IP, cách nhau bằng dấu phẩy',

@@ -154,7 +154,7 @@ function SystemInterfaceCard({ iface }: {
       <div className="mt-auto flex flex-wrap items-center gap-2 border-t bg-muted/30 px-4 py-3">
         <Button variant="outline" size="sm" onClick={() => navigate(`#/clients?honey=${encodeURIComponent(iface.name)}`)}><Users />{t('Clients')} / QR</Button>
         <Button variant="outline" size="sm" onClick={() => openHoneyPeerManager(iface.name)}><Plus />{t('New client')}</Button>
-        <Button variant="outline" size="sm" asChild><a href={`#/routing?iface=${encodeURIComponent(iface.name)}`}><Network />{t('Docker routing')}</a></Button>
+        <Button variant="outline" size="sm" asChild><a href={`#/docker?tab=routing&iface=${encodeURIComponent(iface.name)}`}><Network />{t('Docker routing')}</a></Button>
       </div>
     </Card>
   );
@@ -231,7 +231,7 @@ function NetworkCard({ s, clients, loadingClients, multi, status }: {
       <div className="mt-auto flex items-center gap-2 border-t bg-muted/30 px-4 py-3">
         <Button variant="outline" size="sm" asChild><a href={`#/clients?iface=${s.id}`}><Users />{t('Clients')}</a></Button>
         <Button variant="outline" size="sm" onClick={() => openClientForm(null, { interfaceId: s.id, onSaved: () => refreshAll() })}><Plus />{t('New client')}</Button>
-        <Button variant="outline" size="sm" asChild><a href={`#/routing?iface=${encodeURIComponent(s.iface)}`}><Network />{t('Docker routing')}</a></Button>
+        <Button variant="outline" size="sm" asChild><a href={`#/docker?tab=routing&iface=${encodeURIComponent(s.iface)}`}><Network />{t('Docker routing')}</a></Button>
         <span className="flex-1" />
         <Button variant="ghost" size="icon-sm" asChild>
           <a href={`#/networks/${s.id}?tab=settings`} aria-label={t('Settings of {name}', { name: s.iface })} title={t('Settings of {name}', { name: s.iface })}><Settings /></a>

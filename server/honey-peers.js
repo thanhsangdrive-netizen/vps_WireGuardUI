@@ -38,6 +38,25 @@ function parseAddress(text) {
   return { ip, prefix: Number(p), network: (n & mask) >>> 0, broadcast: ((n & mask) | (~mask >>> 0)) >>> 0 };
 }
 function ipString(n) { return [24,16,8,0].map(s => (n >>> s) & 255).join('.'); }
+function parseInterfaceSection(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const out = [];
+  let inIface = false;
+  for (const line of lines) {
+    if (/^\s*\[/.test(line)) {
+      inIface = /^\s*\[Interface\]\s*$/i.test(line);
+      continue;
+    }
+    if (inIface) out.push(line);
+  }
+  return out;
+}
+function hasTableOff(text) {
+  return parseInterfaceSection(text).some((line) => /^\s*Table\s*=\s*off(?:\s*(?:#.*)?)?$/i.test(line));
+}
+function hasDefaultRoute(allowed) {
+  return String(allowed || '').split(',').map((x) => x.trim()).some((cidr) => cidr === '0.0.0.0/0' || cidr === '::/0');
+}
 function getConfigPath(config, name) { return path.join(config.wgDir || '/etc/wireguard', name + '.conf'); }
 function readState(file) {
   try { const v = JSON.parse(fs.readFileSync(file, 'utf8')); return v && typeof v === 'object' ? v : {}; }
@@ -96,7 +115,7 @@ function createHoneyPeers({ config }) {
     const rows = listPeersDump(dump);
     const pub = await run('wg', ['show', name, 'public-key']);
     const port = Number(await run('wg', ['show', name, 'listen-port']));
-    const rawHost = String(process.env.WGUI_PUBLIC_HOST || process.env.WG_HOST || '').trim().replace(/^\\[|\\]$/g, '');
+    const rawHost = String(process.env.WGUI_PUBLIC_HOST || process.env.WG_HOST || '').trim().replace(/^\[|\]$/g, '');
     if (rawHost && (rawHost.length > 253 || !/^[a-zA-Z0-9.:-]+$/.test(rawHost))) throw new HttpError(503, 'WGUI_PUBLIC_HOST/WG_HOST must be a public IP address or hostname');
     const host = rawHost.includes(':') ? '[' + rawHost + ']' : rawHost;
     return { name, confPath, conf, addr, rows, publicKey: pub, port, host };
@@ -121,45 +140,6 @@ function createHoneyPeers({ config }) {
     ].join('\n');
   }
   return {
-    async createServer(body) {
-      const n = Number(body.routerNumber);
-      if (!Number.isInteger(n) || n < 1 || n > 85) throw new HttpError(400, 'Router number must be 1–85 (the Honey subnet uses the third IPv4 octet)');
-      const name = 'wg-honey-r' + n;
-      const confPath = getConfigPath(config, name);
-      if (fs.existsSync(confPath) || fs.existsSync('/sys/class/net/' + name)) throw new HttpError(409, 'Honey interface already exists: ' + name);
-      const x = 170 + n;
-      const address = '10.78.' + x + '.1/30';
-      const port = 51820 + n;
-      let files = [];
-      try { files = await fsp.readdir(config.wgDir || '/etc/wireguard'); } catch {}
-      for (const fileName of files.filter(x => x.endsWith('.conf'))) {
-        const text = await fsp.readFile(path.join(config.wgDir || '/etc/wireguard', fileName), 'utf8');
-        const match = /^\\s*ListenPort\\s*=\\s*(\\d+)/im.exec(text);
-        if (match && Number(match[1]) === port) throw new HttpError(409, 'UDP port ' + port + ' is already assigned in ' + fileName);
-      }
-      const keys = wg.generateKeyPair();
-      const conf = [
-        '# WGUI-Honey-managed by WireGuard UI\n# Honey router server created by WireGuard UI',
-        '[Interface]',
-        'PrivateKey = ' + keys.privateKey,
-        'Address = ' + address,
-        'ListenPort = ' + port,
-        'MTU = 1420',
-        'Table = off',
-        '',
-      ].join('\\n');
-      await fsp.mkdir(path.dirname(confPath), { recursive: true, mode: 0o700 });
-      await fsp.writeFile(confPath, conf, { mode: 0o600, flag: 'wx' });
-      try {
-        await run('wg-quick', ['up', name], 60000);
-        await run('systemctl', ['enable', 'wg-quick@' + name + '.service'], 30000);
-      } catch (e) {
-        await run('wg-quick', ['down', name], 30000).catch(() => '');
-        await fsp.rm(confPath, { force: true });
-        throw e;
-      }
-      return { name, address, listenPort: port, serverPublicKey: keys.publicKey, nextStep: 'Create a peer for this interface, then run Honey watchdog preflight.' };
-    },
     async list(name) {
       const s = await inspect(name), state = readState(stateFile), saved = state[s.name] || {};
       return { interfaceName: s.name, address: s.addr.ip + '/' + s.addr.prefix, port: s.port, endpoint: s.host ? s.host + ':' + s.port : null,
@@ -169,6 +149,9 @@ function createHoneyPeers({ config }) {
       const s = await inspect(name), label = String(body.name || '').trim().slice(0, 64);
       if (!label) throw new HttpError(400, 'Client name is required');
       if (!s.host) throw new HttpError(409, 'Set WGUI_PUBLIC_HOST (or WG_HOST) before creating a Router client');
+      if (!hasTableOff(s.conf)) {
+        throw new HttpError(409, 'Set Table = off in ' + s.name + '.conf before adding a peer with 0.0.0.0/0; otherwise wg-quick will hijack the VPS default route and break SSH');
+      }
       const used = new Set([s.addr.ip, ...s.rows.flatMap(p => p.allowedIps.split(',').map(x => x.trim().split('/')[0]))]);
       let address = null;
       for (let n = s.addr.network + 1; n < s.addr.broadcast; n++) { const candidate = ipString(n); if (!used.has(candidate)) { address = candidate; break; } }
@@ -191,6 +174,9 @@ function createHoneyPeers({ config }) {
       if (!s.rows.some(p => p.publicKey === pub)) throw new HttpError(404, 'Peer not found');
       const allowed = String(body.allowedIps || '').trim();
       if (!allowed || !allowed.split(',').every(x => /^\s*\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}\s*$/.test(x) || /^\s*[0-9a-fA-F:]+\/\d{1,3}\s*$/.test(x))) throw new HttpError(400, 'AllowedIPs must be valid CIDR entries');
+      if (hasDefaultRoute(allowed) && !hasTableOff(s.conf)) {
+        throw new HttpError(409, 'Set Table = off in ' + s.name + '.conf before adding 0.0.0.0/0 or ::/0 to AllowedIPs; otherwise wg-quick will hijack the VPS default route and break SSH');
+      }
       const conf = replacePeerBlock(s.conf, pub, lines => lines.map(l => /^\s*AllowedIPs\s*=/i.test(l) ? 'AllowedIPs = ' + allowed : l));
       await fsp.writeFile(s.confPath, conf, { mode: 0o600 });
       await run('wg', ['set', s.name, 'peer', pub, 'allowed-ips', allowed]);
@@ -218,7 +204,6 @@ function createHoneyPeers({ config }) {
 }
 function registerHoneyPeerRoutes(router, deps) {
   const manager = createHoneyPeers(deps);
-  router.post('/api/honey-peers/servers', ctx => manager.createServer(ctx.body));
   router.get('/api/honey-peers/:iface', ctx => manager.list(ctx.params.iface));
   router.post('/api/honey-peers/:iface', ctx => manager.create(ctx.params.iface, ctx.body));
   router.put('/api/honey-peers/:iface', ctx => manager.update(ctx.params.iface, ctx.body));
@@ -226,4 +211,4 @@ function registerHoneyPeerRoutes(router, deps) {
   router.get('/api/honey-peers/:iface/config', async ctx => send(ctx.res, 200, await manager.config(ctx.params.iface, ctx.query.publicKey), { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }));
   router.get('/api/honey-peers/:iface/qr.svg', async ctx => send(ctx.res, 200, qr.toSvg(await manager.config(ctx.params.iface, ctx.query.publicKey)), { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' }));
 }
-module.exports = { createHoneyPeers, registerHoneyPeerRoutes, parseAddress, replacePeerBlock, updatePeerAllowedIps };
+module.exports = { createHoneyPeers, registerHoneyPeerRoutes, parseAddress, replacePeerBlock, updatePeerAllowedIps, hasTableOff, hasDefaultRoute };

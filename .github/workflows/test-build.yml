@@ -16,12 +16,12 @@ jobs:
           node-version: 22
       - name: Run backend tests
         run: npm test
-      - name: Validate managed Honey watchdog Python syntax
-        run: python3 -m py_compile server/scripts/wg-honey-dynamic.py
-      - name: Test Honey routing ownership and migration logic
+      - name: Validate Honeygain application watchdog Python syntax
+        run: python3 -m py_compile server/scripts/honeygain-app-watchdog.py
+      - name: Test Python watchdog logic
         run: python3 -m unittest discover -s test -p '*_test.py'
-      - name: Validate installer and Honey preflight shell syntax
-        run: bash -n install.sh && sh -n server/scripts/wg-honey-preflight.sh && bash -n server/scripts/wg-honey-migrate-legacy.sh
+      - name: Validate installer shell syntax
+        run: bash -n install.sh && bash -n server/scripts/wgui-self-update.sh
       - name: Install frontend dependencies
         run: npm --prefix web ci --no-audit --no-fund
       - name: Build frontend
