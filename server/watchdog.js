@@ -22,10 +22,13 @@ const UNITS = new Set([
   'wg-peer-telegram.timer',
   'wg-peer-telegram.service',
   'wg-telegram-command-bot.service',
+  'honeygain-app-watchdog.timer',
+  'honeygain-app-watchdog.service',
 ]);
 const CONTROL_UNITS = new Set([
   'wg-peer-telegram.timer',
   'wg-telegram-command-bot.service',
+  'honeygain-app-watchdog.timer',
 ]);
 
 async function run(file, args, timeout = 8000) {
@@ -190,6 +193,13 @@ function registerWatchdogRoutes(router) {
     if (!/^\d{6,}:[A-Za-z0-9_-]{20,}$/.test(nextToken)) throw new HttpError(400, 'Telegram bot token format is invalid');
     if (!/^-?\d{1,20}$/.test(nextChatId)) throw new HttpError(400, 'Telegram chat ID must be numeric');
     writeTelegramEnv(nextToken, nextChatId);
+    // Restart installed watchdog services so updated Telegram credentials apply immediately.
+    if (fs.existsSync(BOT_BIN)) {
+      await run('systemctl', ['restart', 'wg-telegram-command-bot.service'], 15000).catch(() => {});
+    }
+    if (fs.existsSync(MONITOR_BIN)) {
+      await run('systemctl', ['restart', 'wg-peer-telegram.timer'], 15000).catch(() => {});
+    }
     return { ok: true, configured: true, message: 'Telegram credentials saved securely' };
   });
 

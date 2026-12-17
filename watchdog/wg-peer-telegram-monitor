@@ -4,6 +4,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 STATE_FILE = Path('/var/lib/wg-honey-telegram/wg-peer-state.json')
+ROUTING_PROFILES_FILE = Path(os.getenv('WGUI_DATA_DIR', '/var/lib/wireguard-ui')) / 'honey-routing.json'
 CURL_IMAGE = 'curlimages/curl:8.12.1'
 CHECK_INTERVAL = int(os.getenv('HONEY_NETWORK_CHECK_SECONDS', '300'))
 HANDSHAKE_TIMEOUT = int(os.getenv('WG_HANDSHAKE_TIMEOUT', '300'))
@@ -146,8 +147,11 @@ def discover_honeygain():
         except Exception: continue
         networks = sorted((obj.get('NetworkSettings', {}).get('Networks') or {}).keys())
         running = bool(obj.get('State', {}).get('Running'))
+        labels = obj.get('Config', {}).get('Labels') or {}
+        restart_policy = str((obj.get('HostConfig', {}).get('RestartPolicy') or {}).get('Name') or '')
         result[name] = {'image': image, 'status': status, 'running': running,
-                        'networks': networks}
+                        'networks': networks, 'restart_policy': restart_policy,
+                        'profile_id': str(labels.get('com.vps.wgui.routing-profile') or '')}
     return result
 
 
@@ -159,7 +163,18 @@ def docker_logs(name, tail=LOG_TAIL, since=None):
     return (out + '\n' + err).strip()
 
 
-def maybe_restart_stopped(name, state, events):
+def app_watchdog_active():
+    _, rc, _ = cmd(['systemctl', 'is-active', '--quiet', 'honeygain-app-watchdog.timer'], timeout=5, check=False)
+    return rc == 0
+
+
+def maybe_restart_stopped(name, item, state, events):
+    # Profile-owned containers are already managed by honeygain-app-watchdog.py.
+    if item.get('profile_id') and app_watchdog_active():
+        return
+    # Respect explicit restart_policy=no (used during initial auth testing or manual stop).
+    if item.get('restart_policy') == 'no':
+        return
     now = int(time.time())
     records = state.setdefault('restart_history', {}).setdefault(name, [])
     records[:] = [t for t in records if now - int(t) < 3600]
@@ -185,15 +200,12 @@ def maybe_restart_stopped(name, state, events):
 
 
 def probe_network(network):
-    # Dùng container curl tạm, --pull=never để không âm thầm tải image.
-    _, rc, err = cmd(['docker', 'image', 'inspect', CURL_IMAGE], timeout=8, check=False)
-    if rc != 0:
-        return None, 'Thiếu image curlimages/curl:8.12.1 trên VPS; không tự pull image.'
+    # Tự tải curlimages/curl:8.12.1 nếu chưa có trên VPS (--pull=missing).
     out, rc, err = cmd([
-        'docker', 'run', '--rm', '--pull=never', '--network', network,
+        'docker', 'run', '--rm', '--pull=missing', '--network', network,
         '--entrypoint', 'curl', CURL_IMAGE, '-4', '-fsS', '--max-time', '15',
         'https://api.ipify.org'
-    ], timeout=22, check=False)
+    ], timeout=60, check=False)
     if rc != 0:
         return None, (err or out or 'probe failed')[:250]
     ip = out.strip().splitlines()[-1] if out.strip() else ''
@@ -279,11 +291,11 @@ def monitor_containers(state, containers, events):
                 events.append(f'📦 Phát hiện Honeygain container mới: {name}\nTrạng thái: {item["status"]}\nNetwork: {", ".join(item["networks"]) or "none"}')
         elif previous.get('running') and not item['running']:
             events.append(f'🔴 Honeygain container đã dừng: {name}\nTrạng thái: {item["status"]}')
-            maybe_restart_stopped(name, state, events)
+            maybe_restart_stopped(name, item, state, events)
         elif not previous.get('running') and item['running']:
             events.append(f'🟢 Honeygain container đã chạy trở lại: {name}')
         elif not item['running']:
-            maybe_restart_stopped(name, state, events)
+            maybe_restart_stopped(name, item, state, events)
 
         # Báo lỗi log mới theo fingerprint; không tự restart chỉ vì log lỗi.
         logs = docker_logs(name, tail=LOG_TAIL, since='3m')
@@ -305,21 +317,37 @@ def monitor_containers(state, containers, events):
     state['containers_initialized'] = True
 
 
+def load_profile_networks():
+    try:
+        data = json.loads(ROUTING_PROFILES_FILE.read_text(encoding='utf-8'))
+    except Exception:
+        return set()
+    if not isinstance(data, list):
+        return set()
+    return {
+        str(p.get('networkName')).strip()
+        for p in data
+        if isinstance(p, dict) and p.get('configured') and p.get('networkName')
+    }
+
+
 def monitor_networks(state, containers, events):
-    # Discover egress networks from the current Docker attachments on every
-    # monitor run. Do not keep a static list of honey-r1/r2/r5 names.
+    # Discover egress networks from configured UI routing profiles and active
+    # Honeygain container attachments (honoring both custom and honey-* names).
     old = state.setdefault('networks', {})
-    networks = sorted({
+    profile_networks = load_profile_networks()
+    container_networks = {
         n for c in containers.values()
         for n in c.get('networks', [])
-        if isinstance(n, str) and n.startswith('honey-')
-    })
+        if isinstance(n, str) and (n.startswith('honey-') or n in profile_networks)
+    }
+    networks = sorted(profile_networks | container_networks)
 
     # Prune stale egress records immediately, even when the IP probe interval
     # has not elapsed. A removed container/network must not remain displayed
     # as an old "OK" result in the UI. Preserve unrelated state keys.
     active_networks = set(networks)
-    for stale in [name for name in old if name.startswith('honey-') and name not in active_networks]:
+    for stale in [name for name in old if (name.startswith('honey-') or name in profile_networks) and name not in active_networks]:
         old.pop(stale, None)
 
     now = int(time.time())
@@ -382,72 +410,6 @@ def get_public_ips(state):
     return '\n'.join(lines)
 
 
-def handle_updates(state, containers):
-    offset = int(state.get('telegram_update_offset', 0))
-    try:
-        updates = telegram_api('getUpdates', {'offset': offset, 'timeout': 0,
-                                              'allowed_updates': json.dumps(['message'])})
-    except Exception as exc:
-        print(f'WARN Telegram getUpdates: {exc}')
-        return
-    for update in updates or []:
-        state['telegram_update_offset'] = max(int(state.get('telegram_update_offset', 0)), int(update.get('update_id', 0)) + 1)
-        message = update.get('message') or {}
-        chat = message.get('chat') or {}
-        if str(chat.get('id', '')) != str(CHAT_ID):
-            continue
-        raw = (message.get('text') or '').strip()
-        if not raw.startswith('/'):
-            continue
-        parts = raw.split()
-        command = parts[0].split('@')[0].lower()
-        args = parts[1:]
-        response = None
-        if command in ('/help', '/start', '/menu'):
-            response = ('🤖 WG/Honeygain Monitor\n'
-                        '/status - trạng thái WireGuard và container\n'
-                        '/peers - danh sách peer và handshake\n'
-                        '/ips - public IP theo từng honey network\n'
-                        '/containers - danh sách Honeygain container\n'
-                        '/logs <container> [số dòng] - xem log\n'
-                        '/restart <container> - restart container Honeygain\n'
-                        '/help - trợ giúp')
-        elif command == '/status':
-            response = format_status(state)
-        elif command == '/peers':
-            response = format_status(state)
-        elif command == '/ips':
-            response = get_public_ips(state)
-        elif command == '/containers':
-            lines = ['🐳 HONEYGAIN CONTAINERS']
-            for name, c in sorted(containers.items()):
-                lines.append(f'{"🟢" if c["running"] else "🔴"} {name}\n{c["status"]}\nNetworks: {", ".join(c["networks"]) or "none"}')
-            response = '\n\n'.join(lines) if len(lines) > 1 else 'Không tìm thấy Honeygain container.'
-        elif command == '/logs':
-            if not args or args[0] not in containers:
-                response = 'Cú pháp: /logs honeygain-r1 30\nChỉ chấp nhận đúng tên container Honeygain đã phát hiện.'
-            else:
-                tail = 30
-                if len(args) > 1:
-                    try: tail = max(1, min(100, int(args[1])))
-                    except ValueError: tail = 30
-                logs = docker_logs(args[0], tail=tail)
-                response = f'📜 LOG {args[0]} (tối đa {tail} dòng)\n{logs[-3000:] or "(không có log)"}'
-        elif command == '/restart':
-            if not args or args[0] not in containers:
-                response = 'Cú pháp: /restart honeygain-r1\nChỉ restart container Honeygain đã phát hiện.'
-            else:
-                name = args[0]
-                _, rc, err = cmd(['docker', 'restart', '--time', '10', name], timeout=25, check=False)
-                response = f'🟢 Đã gửi lệnh restart {name}.' if rc == 0 else f'🔴 Restart {name} thất bại: {(err or "unknown error")[:250]}'
-        else:
-            response = 'Lệnh chưa hỗ trợ. Gửi /help để xem danh sách.'
-        try:
-            send_text(response)
-        except Exception as exc:
-            print(f'WARN gửi phản hồi Telegram: {exc}')
-
-
 def main():
     if not TOKEN or not CHAT_ID:
         raise RuntimeError('Không đọc được Telegram token/chat_id từ EnvironmentFile')
@@ -484,7 +446,8 @@ def main():
     else:
         print('No changes or alerts.')
 
-    handle_updates(state, containers)
+    # wg-telegram-command-bot.service owns getUpdates long-polling exclusively;
+    # polling getUpdates here too would cause Telegram API 409 conflicts.
     state['last_run'] = now_iso()
     save_state(state)
 

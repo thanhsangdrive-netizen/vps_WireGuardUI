@@ -14,9 +14,11 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 const UNITS = [
-  { unit: 'wg-peer-telegram.timer', label: 'Bộ hẹn giờ giám sát WireGuard / Honeygain', control: true },
-  { unit: 'wg-telegram-command-bot.service', label: 'Bot lệnh Telegram', control: true },
-  { unit: 'wg-peer-telegram.service', label: 'Monitor chạy một lần', control: false },
+  { unit: 'honeygain-app-watchdog.timer', label: 'Bộ hẹn giờ tự phục hồi Honeygain (theo profile)', control: true },
+  { unit: 'wg-peer-telegram.timer', label: 'Bộ hẹn giờ giám sát & cảnh báo Telegram', control: true },
+  { unit: 'wg-telegram-command-bot.service', label: 'Bot lệnh Telegram (/status, /ips, /restart)', control: true },
+  { unit: 'wg-peer-telegram.service', label: 'Dịch vụ quét trạng thái Telegram', control: false },
+  { unit: 'honeygain-app-watchdog.service', label: 'Dịch vụ tự phục hồi Honeygain', control: false },
 ] as const;
 
 type UnitStatus = { unit: string; LoadState?: string; ActiveState?: string; SubState?: string; UnitFileState?: string; error?: string };
@@ -87,7 +89,7 @@ export default function WatchdogPage(_props: PageProps) {
     onSuccess: async () => {
       setTelegramToken('');
       setTelegramChatId('');
-      notify.success('Đã lưu cấu hình Telegram an toàn');
+      notify.success('Đã lưu cấu hình Telegram và áp dụng cho dịch vụ Watchdog');
       await statusQ.refetch();
     },
     onError: notify.error,
@@ -107,7 +109,8 @@ export default function WatchdogPage(_props: PageProps) {
   const action = useMutation({
     mutationFn: (payload: { unit: string; action: 'start' | 'stop' | 'restart' }) => post('/api/watchdog/action', payload),
     onSuccess: async (_data, variables) => {
-      notify.success(`${variables.action} requested for ${variables.unit}`);
+      const actionLabel = variables.action === 'start' ? 'khởi chạy' : variables.action === 'stop' ? 'dừng' : 'khởi động lại';
+      notify.success(`Đã gửi lệnh ${actionLabel} cho ${variables.unit}`);
       await refreshAll();
     },
     onError: notify.error,
@@ -141,7 +144,7 @@ export default function WatchdogPage(_props: PageProps) {
     <Page>
       <PageHeader
         title="Watchdog VPS"
-        description="Giám sát WireGuard peer, container Honeygain, kiểm tra mạng và quản lý dịch vụ Telegram. Watchdog chạy nền độc lập bằng systemd."
+        description="Giám sát WireGuard peer, kiểm tra IP đầu ra theo profile Docker, cảnh báo & điều khiển từ xa qua Telegram (tùy chọn)."
         icon={<ShieldCheck className="mt-1 size-6 text-brand-text" />}
         actions={<Button variant="outline" onClick={() => { statusQ.refetch(); logsQ.refetch(); }}><RefreshCw />Làm mới</Button>}
       />
@@ -176,7 +179,7 @@ export default function WatchdogPage(_props: PageProps) {
       </div>
 
       <section className="grid gap-3">
-        <SectionTitle title="Các dịch vụ Systemd" description="Controls are allowlisted to the watchdog timer and Bot lệnh Telegram; arbitrary commands are not accepted." />
+        <SectionTitle title="Các dịch vụ Systemd" description="Chỉ cho phép điều khiển các dịch vụ Watchdog và Bot Telegram trong danh sách an toàn." />
         <div className="grid gap-3 lg:grid-cols-2">
           {UNITS.map((item) => <UnitCard key={item.unit} item={item} status={unitByName.get(item.unit)} busy={action.isPending} onAction={(unit, cmd) => action.mutate({ unit, action: cmd })} />)}
         </div>
@@ -186,22 +189,22 @@ export default function WatchdogPage(_props: PageProps) {
         <SectionTitle title="Các interface WireGuard" description={data.updatedAt ? `Lần monitor chạy gần nhất: ${new Date(data.updatedAt).toLocaleString()}` : 'Chưa có dữ liệu trạng thái Watchdog.'} />
         {data.interfaces.length ? <div className="grid gap-3 md:grid-cols-2">
           {data.interfaces.map((iface) => <Card key={iface.name}>
-            <CardHeader className="pb-3"><div className="flex items-center justify-between gap-3"><CardTitle className="font-mono text-base">{iface.name}</CardTitle><Badge variant="outline">{iface.healthyCount}/{iface.peerCount} healthy</Badge></div></CardHeader>
+            <CardHeader className="pb-3"><div className="flex items-center justify-between gap-3"><CardTitle className="font-mono text-base">{iface.name}</CardTitle><Badge variant="outline">{iface.healthyCount}/{iface.peerCount} ổn định</Badge></div></CardHeader>
             <CardContent className="space-y-2">
               {iface.peers.map((peer) => <div key={peer.key} className="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
                 <div className="min-w-0"><div className="font-mono text-xs">{peer.key}</div><div className="text-xs text-muted-foreground">{peer.allowedIps}</div></div>
-                <div className="flex shrink-0 items-center gap-1.5 text-xs">{peer.healthy ? <CheckCircle2 className="size-4 text-success" /> : <AlertTriangle className="size-4 text-warning" />}{peer.age == null ? 'No handshake' : `${peer.age}s ago`}</div>
+                <div className="flex shrink-0 items-center gap-1.5 text-xs">{peer.healthy ? <CheckCircle2 className="size-4 text-success" /> : <AlertTriangle className="size-4 text-warning" />}{peer.age == null ? 'Chưa handshake' : `${peer.age}s trước`}</div>
               </div>)}
             </CardContent>
           </Card>)}
-        </div> : <Card><CardContent className="py-6 text-sm text-muted-foreground">Watchdog state is not available yet. Confirm `wg-peer-telegram.timer` is installed and has run at least once.</CardContent></Card>}
+        </div> : <Card><CardContent className="py-6 text-sm text-muted-foreground">Chưa có dữ liệu Watchdog Telegram. Hãy nhập Token/Chat ID và cài Watchdog nếu bạn muốn nhận cảnh báo qua Telegram.</CardContent></Card>}
       </section>
 
       <section className="grid gap-3">
-        <SectionTitle title="Container Honeygain" description="Container state and associated Docker networks." />
+        <SectionTitle title="Container Honeygain" description="Trạng thái container và các mạng Docker đang gắn." />
         {data.containers.length ? <div className="grid gap-3 md:grid-cols-2">
           {data.containers.map((c) => <Card key={c.name}><CardHeader className="pb-3"><div className="flex items-center justify-between gap-3"><CardTitle className="text-base">{c.name}</CardTitle><Badge variant="outline" className={c.running ? 'border-success-border bg-success-soft text-success' : 'border-danger-border bg-danger-soft text-danger'}>{c.running ? 'Đang chạy' : 'Đã dừng'}</Badge></div><CardDescription className="break-all">{c.status}</CardDescription></CardHeader><CardContent className="text-xs text-muted-foreground">Network: {c.networks.join(', ') || 'không có'}</CardContent></Card>)}
-        </div> : <Card><CardContent className="py-6 text-sm text-muted-foreground">No Container Honeygain detected.</CardContent></Card>}
+        </div> : <Card><CardContent className="py-6 text-sm text-muted-foreground">Chưa phát hiện container Honeygain nào.</CardContent></Card>}
       </section>
 
       <section className="grid gap-3">
