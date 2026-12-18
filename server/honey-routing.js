@@ -5,6 +5,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const { HttpError } = require('./http');
+const { runDockerCombined } = require('./docker-manager');
 const ip = require('./ip');
 const wgLib = require('./wireguard');
 
@@ -644,7 +645,7 @@ function createHoneyRouting({ config, vpn, store, log = console }) {
         try { info = JSON.parse(rawInfo)[0]; }
         catch { throw new HttpError(502, 'Docker returned invalid container inspect data'); }
         let output = '', logError = '';
-        try { output = await docker(['logs', '--tail', '200', '--timestamps', target], 30000); }
+        try { output = await runDockerCombined(['logs', '--tail', '200', '--timestamps', target], 30000); }
         catch (err) { logError = err.message; }
         return { action, output: formatHoneygainDiagnostics(info, output, logError) };
       }

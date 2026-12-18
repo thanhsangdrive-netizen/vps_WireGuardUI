@@ -137,8 +137,9 @@ def process_container(info, profile, state, now):
     log_text = ""
     if status == "running":
         try:
-            log_text = run(["docker", "logs", "--timestamps", "--since", "10m",
-                            "--tail", "500", cid], timeout=25).stdout
+            p = run(["docker", "logs", "--timestamps", "--since", "10m",
+                     "--tail", "500", cid], timeout=25)
+            log_text = (p.stdout or "") + "\n" + (p.stderr or "")
         except Exception as exc:
             print(f"{name}: không đọc được log ({type(exc).__name__})")
             return
