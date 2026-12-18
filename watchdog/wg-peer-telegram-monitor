@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-import os, re, json, time, subprocess, urllib.request, urllib.parse
+import os, re, json, time, socket, sqlite3, subprocess, urllib.request, urllib.parse
 from pathlib import Path
 from datetime import datetime, timezone
 
 STATE_FILE = Path('/var/lib/wg-honey-telegram/wg-peer-state.json')
-ROUTING_PROFILES_FILE = Path(os.getenv('WGUI_DATA_DIR', '/var/lib/wireguard-ui')) / 'honey-routing.json'
+DATA_DIR = Path(os.getenv('WGUI_DATA_DIR', '/var/lib/wireguard-ui'))
+WG_DIR = Path(os.getenv('WGUI_WG_DIR', '/etc/wireguard'))
+WGUI_ENV_FILE = Path('/etc/wireguard-ui/wireguard-ui.env')
+ROUTING_PROFILES_FILE = DATA_DIR / 'honey-routing.json'
 CURL_IMAGE = 'curlimages/curl:8.12.1'
 CHECK_INTERVAL = int(os.getenv('HONEY_NETWORK_CHECK_SECONDS', '300'))
 HANDSHAKE_TIMEOUT = int(os.getenv('WG_HANDSHAKE_TIMEOUT', '300'))
@@ -42,7 +45,182 @@ def cmd(args, timeout=15, check=True):
 
 
 def now_iso():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %Z').strip()
+
+
+def read_env_value(path, keys):
+    try:
+        for line in Path(path).read_text(encoding='utf-8').splitlines():
+            m = re.match(r'^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$', line)
+            if not m or m.group(1) not in keys:
+                continue
+            val = m.group(2).strip().strip('"').strip("'")
+            if val:
+                return val
+    except Exception:
+        pass
+    return ''
+
+
+def load_server_identity():
+    hostname = os.getenv('WGUI_SERVER_NAME', '').strip() or socket.gethostname()
+    host = (
+        os.getenv('WGUI_PUBLIC_HOST', '').strip()
+        or os.getenv('WG_HOST', '').strip()
+        or read_env_value(WGUI_ENV_FILE, ('WGUI_PUBLIC_HOST', 'WG_HOST', 'WGUI_DOMAIN'))
+    )
+    if not host:
+        db_file = DATA_DIR / 'wireguard-ui.db'
+        if db_file.exists():
+            try:
+                conn = sqlite3.connect(f'file:{db_file}?mode=ro', uri=True, timeout=2)
+                for (raw,) in conn.execute('SELECT settings FROM interfaces ORDER BY id LIMIT 10'):
+                    try:
+                        h = str(json.loads(raw).get('host') or '').strip()
+                        if h:
+                            host = h
+                            break
+                    except Exception:
+                        pass
+                conn.close()
+            except Exception:
+                pass
+    label = f'{hostname} ({host})' if host and host != hostname else hostname
+    return {'hostname': hostname, 'host': host, 'label': label}
+
+
+def clean_conf_peer_name(line):
+    name = re.sub(r'^#+', '', str(line or '')).strip()[:120]
+    name = re.sub(r'^(?:wgui\s+honey\s+peer|client|peer|name|friendly_name)\b[ \t]*[:=]?', '', name, flags=re.I).strip()
+    name = re.sub(r'\s*\(id\s+\d+\)\s*$', '', name).strip()
+    if not name or re.match(r'^managed by wireguard ui', name, re.I):
+        return ''
+    return name
+
+
+def load_peer_metadata():
+    """Return {(iface, public_key): {'name': str, 'address': str}} and key fallback."""
+    by_iface_key = {}
+    by_key = {}
+
+    def put(iface, pub, name, address=''):
+        pub = str(pub or '').strip()
+        name = str(name or '').strip()
+        address = str(address or '').strip()
+        if not pub:
+            return
+        if iface:
+            cur = by_iface_key.get((iface, pub), {})
+            by_iface_key[(iface, pub)] = {
+                'name': name or cur.get('name', ''),
+                'address': address or cur.get('address', ''),
+            }
+        cur_k = by_key.get(pub, {})
+        by_key[pub] = {
+            'name': name or cur_k.get('name', ''),
+            'address': address or cur_k.get('address', ''),
+        }
+
+    # 1. WireGuard UI SQLite database (authoritative for managed interfaces like wg0, wg-honey-rN)
+    db_file = DATA_DIR / 'wireguard-ui.db'
+    if db_file.exists():
+        try:
+            conn = sqlite3.connect(f'file:{db_file}?mode=ro', uri=True, timeout=2)
+            rows = conn.execute(
+                'SELECT i.name, c.public_key, c.name, c.address '
+                'FROM clients c LEFT JOIN interfaces i ON i.id = c.interface_id'
+            ).fetchall()
+            conn.close()
+            for iface, pub, name, address in rows:
+                put(iface, pub, name, address)
+        except Exception:
+            pass
+
+    # 2. Standalone Honey peer metadata (honey-peers.json)
+    hp_file = DATA_DIR / 'honey-peers.json'
+    if hp_file.exists():
+        try:
+            hp = json.loads(hp_file.read_text(encoding='utf-8'))
+            if isinstance(hp, dict):
+                for iface, peers in hp.items():
+                    if not isinstance(peers, dict):
+                        continue
+                    for pub, info in peers.items():
+                        if isinstance(info, dict):
+                            put(iface, pub, info.get('name', ''), info.get('address', ''))
+        except Exception:
+            pass
+
+    # 3. Fallback: comments above [Peer] in /etc/wireguard/*.conf
+    if WG_DIR.is_dir():
+        for conf_path in sorted(WG_DIR.glob('*.conf')):
+            iface = conf_path.stem
+            try:
+                pending_name = ''
+                in_peer = False
+                peer_pub = ''
+                peer_name = ''
+                peer_addr = ''
+                for raw in conf_path.read_text(encoding='utf-8', errors='ignore').splitlines():
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    if line.startswith('#'):
+                        n = clean_conf_peer_name(line)
+                        if n:
+                            if in_peer and not peer_name and not peer_pub:
+                                peer_name = n
+                            else:
+                                pending_name = n
+                        continue
+                    if re.match(r'^\[', line):
+                        if in_peer and peer_pub and (peer_name or peer_addr):
+                            put(iface, peer_pub, peer_name, peer_addr)
+                        in_peer = bool(re.match(r'^\[peer\]$', line, re.I))
+                        peer_pub = ''
+                        peer_name = pending_name if in_peer else ''
+                        peer_addr = ''
+                        pending_name = ''
+                        continue
+                    pending_name = ''
+                    if in_peer and '=' in line:
+                        k, v = line.split('=', 1)
+                        kl = k.strip().lower()
+                        val = v.split('#', 1)[0].strip()
+                        if kl == 'publickey':
+                            peer_pub = val
+                        elif kl == 'allowedips' and not peer_addr:
+                            peer_addr = val.split(',')[0].strip()
+                if in_peer and peer_pub and (peer_name or peer_addr):
+                    put(iface, peer_pub, peer_name, peer_addr)
+            except Exception:
+                pass
+
+    return by_iface_key, by_key
+
+
+def resolve_peer(iface, key, allowed_ips, peer_meta=None):
+    by_iface_key, by_key = peer_meta or ({}, {})
+    info = by_iface_key.get((iface, key)) or by_key.get(key) or {}
+    name = info.get('name') or ''
+    addr = info.get('address') or ''
+    if not addr and allowed_ips:
+        tokens = [x.strip() for x in str(allowed_ips).split(',') if x.strip()]
+        addr = next((t for t in tokens if t not in ('0.0.0.0/0', '::/0')), tokens[0] if tokens else '')
+    return name, addr
+
+
+def format_peer_lines(iface, key, allowed_ips, peer_meta=None):
+    name, addr = resolve_peer(iface, key, allowed_ips, peer_meta)
+    if name and addr:
+        head = f'Client: {name} ({addr})'
+    elif name:
+        head = f'Client: {name}'
+    elif addr:
+        head = f'Client: {addr}'
+    else:
+        head = 'Client: chưa rõ tên'
+    return f'{head}\nKey: {short_key(key)}'
 
 
 def load_state():
@@ -221,11 +399,19 @@ def get_age_text(age):
     return f'{age // 3600} giờ {(age % 3600) // 60} phút'
 
 
-def monitor_peers(state, current, failed, events):
+def monitor_peers(state, current, failed, events, peer_meta=None):
     old_interfaces = state.get('interfaces')
+    saved_names = {
+        iface: {
+            key: resolve_peer(iface, key, item.get('allowed_ips', ''), peer_meta)[0]
+            for key, item in peers.items()
+        }
+        for iface, peers in current.items()
+    }
     if old_interfaces is None:
         state['interfaces'] = {i: {k: v['allowed_ips'] for k, v in p.items()} for i, p in current.items()}
         state['handshakes'] = {i: {k: v['healthy'] for k, v in p.items()} for i, p in current.items()}
+        state['peer_names'] = saved_names
         return
 
     old_hs = state.get('handshakes', {})
@@ -239,12 +425,18 @@ def monitor_peers(state, current, failed, events):
             continue
         oldp, newp = old_interfaces.get(iface, {}), current[iface]
         for key in sorted(set(newp) - set(oldp)):
-            events.append(f'🟢 Peer mới trên {iface}\nPublic key: {short_key(key)}\nAllowedIPs: {newp[key]["allowed_ips"]}')
+            peer_desc = format_peer_lines(iface, key, newp[key]['allowed_ips'], peer_meta)
+            events.append(f'🟢 Peer mới trên {iface}\n{peer_desc}\nAllowedIPs: {newp[key]["allowed_ips"]}')
         for key in sorted(set(oldp) - set(newp)):
-            events.append(f'🔴 Peer bị xóa trên {iface}\nPublic key: {short_key(key)}\nAllowedIPs cũ: {oldp[key]}')
+            old_name = state.get('peer_names', {}).get(iface, {}).get(key) or ''
+            peer_desc = format_peer_lines(iface, key, oldp[key], peer_meta)
+            if old_name and 'chưa rõ tên' in peer_desc:
+                peer_desc = f'Client: {old_name} ({oldp[key]})\nKey: {short_key(key)}'
+            events.append(f'🔴 Peer bị xóa trên {iface}\n{peer_desc}\nAllowedIPs cũ: {oldp[key]}')
         for key in sorted(set(oldp) & set(newp)):
             if oldp[key] != newp[key]['allowed_ips']:
-                events.append(f'🟡 AllowedIPs thay đổi trên {iface}\nPublic key: {short_key(key)}\nCũ: {oldp[key]}\nMới: {newp[key]["allowed_ips"]}')
+                peer_desc = format_peer_lines(iface, key, newp[key]['allowed_ips'], peer_meta)
+                events.append(f'🟡 AllowedIPs thay đổi trên {iface}\n{peer_desc}\nCũ: {oldp[key]}\nMới: {newp[key]["allowed_ips"]}')
 
     # Theo dõi handshake của các peer WireGuard. Cảnh báo theo chuyển trạng thái, không spam mỗi lần quét.
     next_hs = {}
@@ -254,23 +446,28 @@ def monitor_peers(state, current, failed, events):
             healthy = bool(item['healthy'])
             next_hs[iface][key] = healthy
             previous = old_hs.get(iface, {}).get(key)
+            peer_desc = format_peer_lines(iface, key, item.get('allowed_ips', ''), peer_meta)
             if previous is None:
                 if not healthy:
-                    events.append(f'⚠️ Handshake chưa đạt ngưỡng trên {iface}\nPeer: {short_key(key)}\nTrạng thái: {get_age_text(item["age"])}\nNgưỡng cảnh báo: {HANDSHAKE_TIMEOUT}s')
+                    events.append(f'⚠️ Handshake chưa đạt ngưỡng: {iface}\n{peer_desc}\nTrạng thái: {get_age_text(item["age"])}\nNgưỡng cảnh báo: {HANDSHAKE_TIMEOUT}s')
             elif previous and not healthy:
-                events.append(f'🔴 MẤT HANDSHAKE: {iface}\nPeer: {short_key(key)}\nLần handshake cuối: {get_age_text(item["age"])}\nNgưỡng: {HANDSHAKE_TIMEOUT}s')
+                events.append(f'🔴 MẤT HANDSHAKE: {iface}\n{peer_desc}\nLần handshake cuối: {get_age_text(item["age"])}\nNgưỡng: {HANDSHAKE_TIMEOUT}s')
             elif not previous and healthy:
-                events.append(f'🟢 KHÔI PHỤC HANDSHAKE: {iface}\nPeer: {short_key(key)}\nHandshake gần nhất: {get_age_text(item["age"])}')
+                events.append(f'🟢 KHÔI PHỤC HANDSHAKE: {iface}\n{peer_desc}\nHandshake gần nhất: {get_age_text(item["age"])}')
     # Giữ nguyên snapshot cũ của interface đọc lỗi, tránh báo xóa nhầm peer khi wg show tạm lỗi.
     saved_interfaces = {i: {k: v['allowed_ips'] for k, v in p.items()} for i, p in current.items()}
     saved_hs = next_hs
+    old_names = state.get('peer_names', {})
     for iface in failed:
         if iface in old_interfaces:
             saved_interfaces[iface] = old_interfaces[iface]
         if iface in old_hs:
             saved_hs[iface] = old_hs[iface]
+        if iface in old_names:
+            saved_names[iface] = old_names[iface]
     state['interfaces'] = saved_interfaces
     state['handshakes'] = saved_hs
+    state['peer_names'] = saved_names
     details = {i: {k: {'age': v['age'], 'healthy': v['healthy']} for k, v in p.items()} for i, p in current.items()}
     old_details = state.get('handshake_details', {})
     for iface in failed:
@@ -383,16 +580,22 @@ def monitor_networks(state, containers, events):
 
 
 def format_status(state):
+    server = state.get('server') or {}
     lines = ['📊 VPS / WIREGUARD STATUS']
+    if server.get('label'):
+        lines.append(f'Server: {server["label"]}')
     wg = state.get('interfaces', {})
     hs = state.get('handshakes', {})
+    peer_names = state.get('peer_names', {})
     for iface in sorted(wg):
         lines.append(f'\n{iface}: {len(wg[iface])} peer')
         for key, ips in wg[iface].items():
             healthy = hs.get(iface, {}).get(key)
             detail = state.get('handshake_details', {}).get(iface, {}).get(key, {})
             age_text = get_age_text(detail.get('age'))
-            lines.append(f'  {"🟢" if healthy else "🔴"} {short_key(key)} | {ips} | handshake: {age_text}')
+            name = peer_names.get(iface, {}).get(key) or ''
+            label = f'{name} ({short_key(key)})' if name else short_key(key)
+            lines.append(f'  {"🟢" if healthy else "🔴"} {label} | {ips} | handshake: {age_text}')
     lines.append('\n🐳 HONEYGAIN CONTAINERS')
     for name, c in sorted(state.get('containers', {}).items()):
         lines.append(f'{"🟢" if c.get("running") else "🔴"} {name}: {c.get("status")} | {", ".join(c.get("networks", []))}')
@@ -415,10 +618,13 @@ def main():
         raise RuntimeError('Không đọc được Telegram token/chat_id từ EnvironmentFile')
     state = load_state()
     events = []
+    server = load_server_identity()
+    state['server'] = server
+    peer_meta = load_peer_metadata()
 
     try:
         current, failed = get_wireguard_snapshot()
-        monitor_peers(state, current, failed, events)
+        monitor_peers(state, current, failed, events, peer_meta=peer_meta)
     except Exception as exc:
         print(f'ERROR WireGuard snapshot: {exc}')
         # Không đánh dấu peer đã biến mất khi wg show lỗi.
@@ -437,7 +643,7 @@ def main():
     pending.extend(events)
     if pending:
         try:
-            message = '🛡️ VPS MONITOR ALERT\n' + now_iso() + '\n\n' + '\n\n'.join(pending)
+            message = f'🛡️ VPS MONITOR ALERT\nServer: {server["label"]}\nThời gian: {now_iso()}\n\n' + '\n\n'.join(pending)
             send_text(message)
             print(f'Sent {len(pending)} alert(s).')
             state['pending_alerts'] = []

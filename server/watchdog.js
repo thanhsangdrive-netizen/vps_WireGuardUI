@@ -4,6 +4,7 @@
 // WireGuard/Honeygain systemd watchdog. Never expose the monitor's raw state
 // (it contains complete peer public keys) or accept arbitrary command strings.
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
@@ -106,16 +107,57 @@ async function unitStatus(unit) {
   }
 }
 
-function statusDto(state, units) {
+function buildPeerNamesMap({ store = null, config = null } = {}) {
+  const byIfaceKey = new Map();
+  const byKey = new Map();
+  if (store && typeof store.listClients === 'function' && typeof store.listInterfaces === 'function') {
+    const ifaceNames = new Map(store.listInterfaces().map((x) => [x.id, x.iface]));
+    for (const c of store.listClients()) {
+      const iface = ifaceNames.get(c.interface_id) || '';
+      if (c.public_key && c.name) {
+        if (iface) byIfaceKey.set(`${iface}\0${c.public_key}`, c.name);
+        byKey.set(c.public_key, c.name);
+      }
+    }
+  }
+  const dataDir = config?.dataDir || process.env.WGUI_DATA_DIR || '';
+  if (dataDir) {
+    try {
+      const hp = JSON.parse(fs.readFileSync(path.join(dataDir, 'honey-peers.json'), 'utf8'));
+      if (hp && typeof hp === 'object') {
+        for (const [iface, peers] of Object.entries(hp)) {
+          if (!peers || typeof peers !== 'object') continue;
+          for (const [pub, info] of Object.entries(peers)) {
+            if (info?.name) {
+              byIfaceKey.set(`${iface}\0${pub}`, String(info.name));
+              if (!byKey.has(pub)) byKey.set(pub, String(info.name));
+            }
+          }
+        }
+      }
+    } catch { /* optional */ }
+  }
+  return { byIfaceKey, byKey };
+}
+
+function statusDto(state, units, peerLookup = null) {
+  const stateNames = state.peer_names || {};
   const interfaces = Object.entries(state.interfaces || {}).map(([name, peers]) => {
     const hs = (state.handshakes || {})[name] || {};
     const details = (state.handshake_details || {})[name] || {};
-    const peerRows = Object.entries(peers || {}).map(([key, allowedIps]) => ({
-      key: shortKey(key),
-      allowedIps: String(allowedIps || ''),
-      healthy: !!hs[key],
-      age: details[key]?.age ?? null,
-    }));
+    const peerRows = Object.entries(peers || {}).map(([key, allowedIps]) => {
+      const resolvedName = peerLookup?.byIfaceKey?.get(`${name}\0${key}`)
+        || peerLookup?.byKey?.get(key)
+        || stateNames[name]?.[key]
+        || null;
+      return {
+        name: resolvedName,
+        key: shortKey(key),
+        allowedIps: String(allowedIps || ''),
+        healthy: !!hs[key],
+        age: details[key]?.age ?? null,
+      };
+    });
     return { name, peerCount: peerRows.length, healthyCount: peerRows.filter((p) => p.healthy).length, peers: peerRows };
   });
   const containers = Object.entries(state.containers || {}).map(([name, c]) => ({
@@ -128,7 +170,11 @@ function statusDto(state, units) {
   const networks = Object.entries(state.networks || {}).map(([name, n]) => ({
     name, ip: n.ip || null, ok: n.ok === true, failures: Number(n.failures || 0), checkedAt: n.checked_at || null,
   }));
+  const srv = state.server || {};
+  const hostname = srv.hostname || os.hostname();
+  const host = srv.host || '';
   return {
+    server: { hostname, host, label: srv.label || (host && host !== hostname ? `${hostname} (${host})` : hostname) },
     updatedAt: state.last_run || state.updated_at || null,
     interfaces,
     containers,
@@ -138,13 +184,14 @@ function statusDto(state, units) {
   };
 }
 
-function registerWatchdogRoutes(router) {
+function registerWatchdogRoutes(router, { store = null, config = null } = {}) {
   router.get('/api/watchdog/status', async () => {
     const [state, ...units] = await Promise.all([
       Promise.resolve(readState()),
       ...[...UNITS].map(unitStatus),
     ]);
-    return { ...statusDto(state, units), installation: { installerPresent: fs.existsSync(INSTALL_SCRIPT), uninstallerPresent: fs.existsSync(UNINSTALL_SCRIPT), installed: fs.existsSync(MONITOR_BIN) || fs.existsSync(BOT_BIN), configured: readTelegramEnv().configured } };
+    const peerLookup = buildPeerNamesMap({ store, config });
+    return { ...statusDto(state, units, peerLookup), installation: { installerPresent: fs.existsSync(INSTALL_SCRIPT), uninstallerPresent: fs.existsSync(UNINSTALL_SCRIPT), installed: fs.existsSync(MONITOR_BIN) || fs.existsSync(BOT_BIN), configured: readTelegramEnv().configured } };
   });
 
   router.get('/api/watchdog/logs', async (ctx) => {

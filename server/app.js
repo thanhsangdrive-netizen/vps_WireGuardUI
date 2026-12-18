@@ -14,7 +14,7 @@ function createApp({ config, store, vpn, collector, updater = null, monitor = nu
   const router = createRouter();
   registerRoutes(router, { config, store, vpn, collector, updater, monitor, log });
   if (monitor) registerMonitorRoutes(router, { store, monitor });
-  registerWatchdogRoutes(router);
+  registerWatchdogRoutes(router, { config, store });
   registerHoneyPeerRoutes(router, { config });
   const serveStatic = createStatic(PUBLIC_DIR);
 

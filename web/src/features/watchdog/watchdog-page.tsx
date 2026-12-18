@@ -23,8 +23,9 @@ const UNITS = [
 
 type UnitStatus = { unit: string; LoadState?: string; ActiveState?: string; SubState?: string; UnitFileState?: string; error?: string };
 type WatchdogStatus = {
+  server?: { hostname: string; host: string; label: string };
   updatedAt?: string | null;
-  interfaces: { name: string; peerCount: number; healthyCount: number; peers: { key: string; allowedIps: string; healthy: boolean; age: number | null }[] }[];
+  interfaces: { name: string; peerCount: number; healthyCount: number; peers: { name?: string | null; key: string; allowedIps: string; healthy: boolean; age: number | null }[] }[];
   containers: { name: string; running: boolean; status: string; networks: string[]; image: string }[];
   networks: { name: string; ip: string | null; ok: boolean; failures: number; checkedAt: number | null }[];
   pendingAlerts: number;
@@ -186,13 +187,20 @@ export default function WatchdogPage(_props: PageProps) {
       </section>
 
       <section className="grid gap-3">
-        <SectionTitle title="Các interface WireGuard" description={data.updatedAt ? `Lần monitor chạy gần nhất: ${new Date(data.updatedAt).toLocaleString()}` : 'Chưa có dữ liệu trạng thái Watchdog.'} />
+        <SectionTitle
+          title="Các interface WireGuard"
+          description={(data.server?.label ? `Server: ${data.server.label} · ` : '') + (data.updatedAt ? `Lần quét gần nhất: ${new Date(data.updatedAt).toLocaleString()}` : 'Chưa có dữ liệu trạng thái Watchdog.')}
+        />
         {data.interfaces.length ? <div className="grid gap-3 md:grid-cols-2">
           {data.interfaces.map((iface) => <Card key={iface.name}>
             <CardHeader className="pb-3"><div className="flex items-center justify-between gap-3"><CardTitle className="font-mono text-base">{iface.name}</CardTitle><Badge variant="outline">{iface.healthyCount}/{iface.peerCount} ổn định</Badge></div></CardHeader>
             <CardContent className="space-y-2">
               {iface.peers.map((peer) => <div key={peer.key} className="flex items-center justify-between gap-3 rounded-md bg-muted/40 px-3 py-2 text-sm">
-                <div className="min-w-0"><div className="font-mono text-xs">{peer.key}</div><div className="text-xs text-muted-foreground">{peer.allowedIps}</div></div>
+                <div className="min-w-0">
+                  {peer.name && <div className="truncate font-medium">{peer.name}</div>}
+                  <div className="font-mono text-xs text-muted-foreground">{peer.key}</div>
+                  <div className="text-xs text-muted-foreground">{peer.allowedIps}</div>
+                </div>
                 <div className="flex shrink-0 items-center gap-1.5 text-xs">{peer.healthy ? <CheckCircle2 className="size-4 text-success" /> : <AlertTriangle className="size-4 text-warning" />}{peer.age == null ? 'Chưa handshake' : `${peer.age}s trước`}</div>
               </div>)}
             </CardContent>

@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import socket
 import subprocess
 import time
 import urllib.parse
@@ -11,6 +12,8 @@ from datetime import datetime, timezone
 
 STATE_FILE = Path('/var/lib/wg-honey-telegram/wg-peer-state.json')
 OFFSET_FILE = Path('/var/lib/wg-honey-telegram/command-bot-offset.json')
+DATA_DIR = Path(os.getenv('WGUI_DATA_DIR', '/var/lib/wireguard-ui'))
+WGUI_ENV_FILE = Path('/etc/wireguard-ui/wireguard-ui.env')
 TOKEN_NAMES = ('TELEGRAM_BOT_TOKEN', 'BOT_TOKEN', 'TG_BOT_TOKEN', 'TELEGRAM_TOKEN', 'TOKEN')
 CHAT_NAMES = ('TELEGRAM_CHAT_ID', 'CHAT_ID', 'TG_CHAT_ID', 'TELEGRAM_CHATID', 'CHATID')
 POLL_TIMEOUT = 30
@@ -100,17 +103,40 @@ def age_text(age):
     return f'{age // 3600} giờ {(age % 3600) // 60} phút'
 
 
+def server_label(state):
+    srv = state.get('server') or {}
+    if srv.get('label'):
+        return srv['label']
+    hostname = socket.gethostname()
+    host = ''
+    try:
+        for line in WGUI_ENV_FILE.read_text(encoding='utf-8').splitlines():
+            m = re.match(r'^\s*(?:WGUI_PUBLIC_HOST|WG_HOST|WGUI_DOMAIN)\s*=\s*(.*)\s*$', line)
+            if m:
+                val = m.group(1).strip().strip('"').strip("'")
+                if val:
+                    host = val
+                    break
+    except Exception:
+        pass
+    return f'{hostname} ({host})' if host and host != hostname else hostname
+
+
 def get_status(state, peers_only=False):
     lines = ['🔐 WIREGUARD PEERS' if peers_only else '📊 VPS / WIREGUARD STATUS']
+    lines.append(f'Server: {server_label(state)}')
     interfaces = state.get('interfaces', {})
     handshakes = state.get('handshakes', {})
     details = state.get('handshake_details', {})
+    peer_names = state.get('peer_names', {})
     for iface in sorted(interfaces):
         lines.append(f'\n{iface}: {len(interfaces[iface])} peer')
         for key, ips in sorted(interfaces[iface].items()):
             healthy = handshakes.get(iface, {}).get(key, False)
             age = details.get(iface, {}).get(key, {}).get('age')
-            lines.append(f'  {"🟢" if healthy else "🔴"} {short_key(key)} | {ips} | handshake: {age_text(age)}')
+            name = peer_names.get(iface, {}).get(key) or ''
+            peer_label = f'{name} ({short_key(key)})' if name else short_key(key)
+            lines.append(f'  {"🟢" if healthy else "🔴"} {peer_label} | {ips} | handshake: {age_text(age)}')
     if not peers_only:
         lines.append('\n🐳 HONEYGAIN CONTAINERS')
         for name, item in sorted(state.get('containers', {}).items()):
@@ -125,8 +151,8 @@ def get_status(state, peers_only=False):
 def get_ips(state):
     networks = state.get('networks', {})
     if not networks:
-        return 'Chưa có kết quả kiểm tra IP. Monitor kiểm tra mạng theo chu kỳ 5 phút.'
-    lines = ['🌐 PUBLIC IP THEO DOCKER NETWORK']
+        return f'Server: {server_label(state)}\nChưa có kết quả kiểm tra IP. Monitor kiểm tra mạng theo chu kỳ 5 phút.'
+    lines = [f'🌐 PUBLIC IP THEO DOCKER NETWORK ({server_label(state)})']
     for name, item in sorted(networks.items()):
         status = '🟢 OK' if item.get('ok') else '🔴 lỗi'
         lines.append(f'{name}: {item.get("ip") or "chưa xác định"} | {status}')

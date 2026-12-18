@@ -7,6 +7,7 @@ rules. It identifies containers by the profile label and verifies image + networ
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -91,6 +92,9 @@ def send_telegram(message):
     if not token or not chat_id:
         print("Telegram chưa cấu hình; bỏ qua thông báo.")
         return False
+    host = socket.gethostname()
+    if host and f"Server: {host}" not in message:
+        message = f"{message}\nServer: {host}"
     url = "https://api.telegram.org/bot" + token + "/sendMessage"
     payload = json.dumps({"chat_id": chat_id, "text": message,
                           "disable_web_page_preview": True}).encode()
