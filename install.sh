@@ -559,6 +559,25 @@ else
   warn "Honeygain application watchdog source or Python 3 is missing; not enabled."
 fi
 
+# Refresh optional Telegram watchdog scripts/units when already installed so app updates keep them current.
+TG_MONITOR_SRC="$INSTALL_DIR/app/watchdog/wg-peer-telegram-monitor"
+TG_BOT_SRC="$INSTALL_DIR/app/watchdog/wg-telegram-command-bot"
+if [[ -f /usr/local/sbin/wg-peer-telegram-monitor || -f /usr/local/sbin/wg-telegram-command-bot ]]; then
+  if [[ -f "$TG_MONITOR_SRC" && -f "$TG_BOT_SRC" && -x /usr/bin/python3 ]]; then
+    install -o root -g root -m 750 "$TG_MONITOR_SRC" /usr/local/sbin/wg-peer-telegram-monitor
+    install -o root -g root -m 750 "$TG_BOT_SRC" /usr/local/sbin/wg-telegram-command-bot
+    for unit in wg-peer-telegram.service wg-peer-telegram.timer wg-telegram-command-bot.service; do
+      if [[ -f "/etc/systemd/system/$unit" && -f "$INSTALL_DIR/app/watchdog/$unit" ]]; then
+        install -o root -g root -m 644 "$INSTALL_DIR/app/watchdog/$unit" "/etc/systemd/system/$unit"
+      fi
+    done
+    python3 -m py_compile /usr/local/sbin/wg-peer-telegram-monitor /usr/local/sbin/wg-telegram-command-bot || die "Telegram watchdog failed Python syntax validation."
+    systemctl daemon-reload
+    systemctl try-restart wg-telegram-command-bot.service >/dev/null 2>&1 || true
+    ok "Updated installed Telegram watchdog scripts"
+  fi
+fi
+
 # --------------------------------------------------------------- settings
 step "Configuring"
 mkdir -p "$DATA_DIR" "$CONF_DIR" /etc/wireguard
